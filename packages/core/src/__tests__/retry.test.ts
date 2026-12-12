@@ -1,8 +1,28 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { withRetries, backoffFor } from "../retry.js";
+import { NoRetryError, withRetries, backoffFor } from "../retry.js";
 
 describe("withRetries", () => {
+  it("rethrows a NoRetryError at once, with no wait and no attempt record", async () => {
+    const final = new NoRetryError("final");
+    const fn = vi.fn().mockRejectedValueOnce(final);
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const onAttempt = vi.fn();
+
+    await expect(
+      withRetries(fn, {
+        max: 3,
+        backoffMs: [5_000, 30_000, 120_000],
+        onAttempt,
+        sleep,
+      })
+    ).rejects.toBe(final);
+
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(onAttempt).not.toHaveBeenCalled();
+  });
+
   it("returns on first-attempt success without delay", async () => {
     const fn = vi.fn().mockResolvedValue("ok");
     const sleep = vi.fn().mockResolvedValue(undefined);

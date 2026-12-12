@@ -92,6 +92,7 @@ vi.mock("../stream-render.js", () => ({
 }));
 
 import { deriveStatus, hasSentinel, runLoop } from "../loop.js";
+import { NoRetryError } from "../retry.js";
 import { openRunLog, reduceRunLog } from "../run-log.js";
 
 const stage: Stage = { name: "implementer", template: "stage.md" };
@@ -497,6 +498,71 @@ describe("runLoop", () => {
     expect(firstLog).toContain(
       "[failure] iteration 1 stage implementer failed after 0 retries: boom"
     );
+  });
+
+  it("stops the run on a failure the adapter marked final", async () => {
+    const dirs = makeDirs();
+    roots.push(dirs.root);
+    mocks.runStage.mockRejectedValueOnce(
+      new NoRetryError("ralph: named cause\nraw failure")
+    );
+
+    await runLoop(loopOptions(dirs, { iterations: 2, bin: "ralph-afk" }));
+
+    expect(mocks.runStage).toHaveBeenCalledTimes(1);
+    const firstLog = readFileSync(
+      join(dirs.workspaceDir, ".ralph-tmp", "logs", "iter1-implementer.ndjson"),
+      "utf8"
+    );
+    expect(firstLog).toContain(
+      "[failure] iteration 1 stage implementer failed and stops the run after 0 retries: ralph: named cause"
+    );
+    const text = readHistory(dirs.workspaceDir);
+    expect(text).toContain("## iter 1/2 · implementer · failed · ");
+    expect(text).toContain("ralph: named cause\nraw failure");
+    expect(text).toMatch(/--- ended · 1\/2 iterations · failed/);
+    const log = readRunLog(dirs.workspaceDir);
+    expect(log.events.map((e) => e.type)).toEqual([
+      "run.started",
+      "stage.started",
+      "stage.completed",
+      "run.ended",
+    ]);
+    expect(log.view.ended).toMatchObject({
+      reason: "failed",
+      completedIterations: 1,
+    });
+  });
+
+  it("stops the run when a retry meets a final failure", async () => {
+    vi.useFakeTimers();
+    const dirs = makeDirs();
+    roots.push(dirs.root);
+    mocks.runStage
+      .mockRejectedValueOnce(new Error("flaky"))
+      .mockRejectedValueOnce(new NoRetryError("ralph: named cause"));
+
+    const loop = runLoop(
+      loopOptions(dirs, { iterations: 2, maxRetries: 3, bin: "ralph-afk" })
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await loop;
+
+    expect(mocks.runStage).toHaveBeenCalledTimes(2);
+    const text = readHistory(dirs.workspaceDir);
+    expect(text).toContain("retries: 1");
+    expect(text).toContain("- attempt 1: flaky");
+    expect(text).toMatch(/--- ended · 1\/2 iterations · failed/);
+    const firstLog = readFileSync(
+      join(dirs.workspaceDir, ".ralph-tmp", "logs", "iter1-implementer.ndjson"),
+      "utf8"
+    );
+    expect(firstLog).toContain(
+      "[failure] iteration 1 stage implementer failed and stops the run after 1 retries: ralph: named cause"
+    );
+    vi.useRealTimers();
   });
 
   it("retries a failed stage before continuing", async () => {
