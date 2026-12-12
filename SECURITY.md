@@ -69,10 +69,11 @@ The trust boundary is:
   build-time `npm install --global "@openai/codex@${CODEX_VERSION}"`, and caches it
   in the host-wide named Docker volume `ralph-codex-cli` (mounted at the agent-owned
   npm prefix `/home/agent/.npm-global`). A stage skips the update when it cannot
-  take the update lock in that volume, or holds that lock with a CLI that does not
-  start. When the CLI does not start in a stage that holds that lock, the setup
-  script removes the package from that prefix and reinstalls it with
-  `npm install -g @openai/codex@<version>`, with the same npm trust. Set
+  take the update lock within 600 s or holds it with a CLI that does not start.
+  If it cannot open the volume's lock file, it runs a plain `codex update` with
+  no check or repair. When the CLI does not start in a stage that holds that
+  lock, the setup script removes the package from that prefix and reinstalls it
+  with `npm install -g @openai/codex@<version>`, with the same npm trust. Set
   `RALPH_CODEX_UPDATE=0` to pin the stage to the copy the image ships and drop the
   volume mount.
 
