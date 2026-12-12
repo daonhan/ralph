@@ -565,6 +565,22 @@ describe("runLoop", () => {
     vi.useRealTimers();
   });
 
+  it("notifies a final failure as a failure, not as the iteration cap", async () => {
+    const dirs = makeDirs();
+    roots.push(dirs.root);
+    mocks.runStage.mockRejectedValueOnce(
+      new NoRetryError("ralph: named cause\nraw failure")
+    );
+
+    await runLoop(loopOptions(dirs, { iterations: 1, notify: true }));
+
+    expect(mocks.notifyError).toHaveBeenCalledTimes(1);
+    expect(mocks.notifyError).toHaveBeenCalledWith(
+      "iteration 1 stage implementer failed and stops the run: ralph: named cause"
+    );
+    expect(mocks.notifyComplete).not.toHaveBeenCalled();
+  });
+
   it("retries a failed stage before continuing", async () => {
     vi.useFakeTimers();
     const dirs = makeDirs();

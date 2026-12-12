@@ -189,8 +189,8 @@ A missing utility (`ENOENT`) or early child exit degrades to a no-op with a one-
 
 `--notify` fires a best-effort OS toast + a terminal bell (`\x07` to stderr) on terminal events:
 
-- `notifyComplete` on sentinel hit or iteration-cap reached.
-- `notifyError` on SIGINT/SIGTERM or an uncaught loop error.
+- `notifyComplete` on sentinel hit or iteration-cap reached, but not when a stage failure stopped the run, even in the last iteration.
+- `notifyError` on SIGINT/SIGTERM, an uncaught loop error, or a stage failure that stops the run (a `NoRetryError`), with the iteration, the stage and the first line of its cause.
 
 Toast backends: Windows BurntToast (fallback `msg.exe`), macOS `osascript display notification`, Linux `notify-send`. All fire-and-forget; missing utilities are swallowed.
 

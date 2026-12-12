@@ -325,6 +325,9 @@ export async function runLoop(opts: LoopOptions): Promise<RunEndReason> {
 
   let completedIterations = 0;
   let sentinelHit = false;
+  // Set when a final stage failure ends the run; --notify reports it as a
+  // failure instead of the iteration cap.
+  let stoppedBy: string | undefined;
   // Whether the last iteration ended in a stage failure; decides the footer
   // reason (`failed` vs `cap`). Reset at the start of every iteration.
   let runFailed = false;
@@ -634,6 +637,7 @@ export async function runLoop(opts: LoopOptions): Promise<RunEndReason> {
           current = undefined;
           runFailed = true;
           if (stops) {
+            stoppedBy = `iteration ${i} stage ${stage.name} failed and stops the run: ${(err as Error).message.split("\n")[0]}`;
             completedIterations = i;
             return endRun(history, "failed");
           }
@@ -700,7 +704,9 @@ export async function runLoop(opts: LoopOptions): Promise<RunEndReason> {
     clearInterval(heartbeat);
     runLog.close();
     releaseOnce();
-    if (notify && (sentinelHit || completedIterations === iterations)) {
+    if (notify && stoppedBy !== undefined) {
+      notifyError(stoppedBy);
+    } else if (notify && (sentinelHit || completedIterations === iterations)) {
       notifyComplete(completedIterations, sentinelHit);
     }
   }
