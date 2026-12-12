@@ -355,11 +355,11 @@ const CODEX_UPDATE_STEP = "codex update 1>&2 || true; ";
  * installed CLI. The lock is released before `exec`. A stage that cannot open
  * the lock file (a directory or a file the agent cannot write in its place)
  * names it in one line and runs the plain update. An image without the
- * agent-owned prefix (no `NPM_CONFIG_PREFIX`), `flock` or `timeout` keeps the
- * plain update.
+ * agent-owned prefix (no `NPM_CONFIG_PREFIX`), `flock` or a `timeout` that
+ * takes `-k` keeps the plain update.
  */
 const CODEX_GUARDED_UPDATE_STEP =
-  'if [ -n "$NPM_CONFIG_PREFIX" ] && command -v flock >/dev/null && command -v timeout >/dev/null; then ' +
+  'if [ -n "$NPM_CONFIG_PREFIX" ] && command -v flock >/dev/null && timeout -k 1 1 true >/dev/null 2>&1; then ' +
   'if ! { : 9>>"$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"; } 2>/dev/null; then ' +
   `echo "ralph: could not open the Codex CLI update lock file $NPM_CONFIG_PREFIX/.ralph-codex-update.lock in volume ${CODEX_CLI_VOLUME}; this stage runs codex update without the lock, check or repair" >&2; ` +
   CODEX_UPDATE_STEP +
@@ -368,11 +368,11 @@ const CODEX_GUARDED_UPDATE_STEP =
   'rm -rf "$NPM_CONFIG_PREFIX"/lib/node_modules/@openai/.codex-*; ' +
   "prev=$(timeout -k 5 10 codex --version 2>/dev/null) || prev=; prev=${prev#codex-cli }; " +
   'if [ -n "$prev" ]; then timeout -k 10 240 codex update 1>&2 || true; fi; ' +
-  "if ! timeout -k 5 10 codex --version >/dev/null 2>&1; then " +
+  "if ! v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
   'case "$prev" in [0-9]*) want=$prev ;; *) want=latest ;; esac; ' +
   'rm -rf "$NPM_CONFIG_PREFIX/lib/node_modules/@openai/codex" "$NPM_CONFIG_PREFIX/bin/codex"; ' +
   'timeout -k 10 240 npm install -g "@openai/codex@$want" 1>&2; rc=$?; ' +
-  "if ! timeout -k 5 10 codex --version >/dev/null 2>&1; then " +
+  "if ! v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
   'case $rc in 0) why="npm exit 0: the release may still be publishing its platform package"; when="in a few minutes" ;; ' +
   '124) why="npm install -g ran past 240 s"; when="once the npm registry answers" ;; ' +
   '*) why="npm exit $rc"; when="once the npm registry answers" ;; esac; ' +
@@ -380,9 +380,9 @@ const CODEX_GUARDED_UPDATE_STEP =
   "exit 78; " +
   "fi; " +
   'if [ -n "$prev" ]; then ' +
-  `echo "ralph: codex update left the Codex CLI in volume ${CODEX_CLI_VOLUME} unable to start; rolled back to $(timeout -k 5 10 codex --version)" >&2; ` +
+  `echo "ralph: codex update left the Codex CLI in volume ${CODEX_CLI_VOLUME} unable to start; rolled back to $v" >&2; ` +
   "else " +
-  `echo "ralph: repaired the Codex CLI in volume ${CODEX_CLI_VOLUME}: $(timeout -k 5 10 codex --version)" >&2; ` +
+  `echo "ralph: repaired the Codex CLI in volume ${CODEX_CLI_VOLUME}: $v" >&2; ` +
   "fi; " +
   "fi; " +
   "else " +

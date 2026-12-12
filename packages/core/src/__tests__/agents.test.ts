@@ -722,7 +722,7 @@ describe("Codex adapter", () => {
   // (EPERM on the unix socket / symlinks Codex creates at startup).
   const setupScript =
     'mkdir -p "$CODEX_HOME"; ' +
-    'if [ -n "$NPM_CONFIG_PREFIX" ] && command -v flock >/dev/null && command -v timeout >/dev/null; then ' +
+    'if [ -n "$NPM_CONFIG_PREFIX" ] && command -v flock >/dev/null && timeout -k 1 1 true >/dev/null 2>&1; then ' +
     'if ! { : 9>>"$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"; } 2>/dev/null; then ' +
     'echo "ralph: could not open the Codex CLI update lock file $NPM_CONFIG_PREFIX/.ralph-codex-update.lock in volume ralph-codex-cli; this stage runs codex update without the lock, check or repair" >&2; ' +
     "codex update 1>&2 || true; " +
@@ -731,11 +731,11 @@ describe("Codex adapter", () => {
     'rm -rf "$NPM_CONFIG_PREFIX"/lib/node_modules/@openai/.codex-*; ' +
     "prev=$(timeout -k 5 10 codex --version 2>/dev/null) || prev=; prev=${prev#codex-cli }; " +
     'if [ -n "$prev" ]; then timeout -k 10 240 codex update 1>&2 || true; fi; ' +
-    "if ! timeout -k 5 10 codex --version >/dev/null 2>&1; then " +
+    "if ! v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
     'case "$prev" in [0-9]*) want=$prev ;; *) want=latest ;; esac; ' +
     'rm -rf "$NPM_CONFIG_PREFIX/lib/node_modules/@openai/codex" "$NPM_CONFIG_PREFIX/bin/codex"; ' +
     'timeout -k 10 240 npm install -g "@openai/codex@$want" 1>&2; rc=$?; ' +
-    "if ! timeout -k 5 10 codex --version >/dev/null 2>&1; then " +
+    "if ! v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
     'case $rc in 0) why="npm exit 0: the release may still be publishing its platform package"; when="in a few minutes" ;; ' +
     '124) why="npm install -g ran past 240 s"; when="once the npm registry answers" ;; ' +
     '*) why="npm exit $rc"; when="once the npm registry answers" ;; esac; ' +
@@ -743,9 +743,9 @@ describe("Codex adapter", () => {
     "exit 78; " +
     "fi; " +
     'if [ -n "$prev" ]; then ' +
-    'echo "ralph: codex update left the Codex CLI in volume ralph-codex-cli unable to start; rolled back to $(timeout -k 5 10 codex --version)" >&2; ' +
+    'echo "ralph: codex update left the Codex CLI in volume ralph-codex-cli unable to start; rolled back to $v" >&2; ' +
     "else " +
-    'echo "ralph: repaired the Codex CLI in volume ralph-codex-cli: $(timeout -k 5 10 codex --version)" >&2; ' +
+    'echo "ralph: repaired the Codex CLI in volume ralph-codex-cli: $v" >&2; ' +
     "fi; " +
     "fi; " +
     "else " +
@@ -1091,6 +1091,15 @@ const HANG_TIMEOUT_STUB = [
   "",
 ].join(EOL);
 
+// Stands in for an old BusyBox `timeout`, which rejects `-k`.
+const NO_KILL_TIMEOUT_STUB = [
+  "#!/usr/bin/env bash",
+  'if [ "$1" = -k ]; then exit 125; fi',
+  "shift",
+  'exec "$@"',
+  "",
+].join(EOL);
+
 describe.skipIf(process.platform !== "linux")(
   "Codex setup script under bash",
   () => {
@@ -1111,8 +1120,9 @@ describe.skipIf(process.platform !== "linux")(
       prefix?: boolean;
       /** false: an image without flock. */
       flock?: boolean;
-      /** false: an image with flock but without timeout. */
-      timeout?: boolean;
+      /** false: an image with flock but without timeout; `rejects -k`: an
+       * image whose timeout rejects `-k`. */
+      timeout?: false | "rejects -k";
       /** Another stage holds the update lock past the 600 s wait. */
       busy?: boolean;
       /** The npm step that runs past its 240 s cut. */
@@ -1147,6 +1157,9 @@ describe.skipIf(process.platform !== "linux")(
       if (volume.busy) tool("flock", BUSY_FLOCK_STUB);
       if (volume.hang || volume.state === "hangs") {
         tool("timeout", HANG_TIMEOUT_STUB);
+      }
+      if (volume.timeout === "rejects -k") {
+        tool("timeout", NO_KILL_TIMEOUT_STUB);
       }
       const codex =
         volume.prefix === false
@@ -1406,6 +1419,19 @@ describe.skipIf(process.platform !== "linux")(
         state: "0.156.1",
         update: "0.177.3",
         timeout: false,
+      });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toBe(exec);
+      expect(run.calls).toEqual(["update", "update unlocked", "exec"]);
+      expect(run.npm).toEqual([]);
+      expect(run.state).toBe("0.177.3");
+    });
+
+    it("runs the plain update on an image whose timeout rejects -k", () => {
+      const run = runSetup({
+        state: "0.156.1",
+        update: "0.177.3",
+        timeout: "rejects -k",
       });
       expect(run.status).toBe(0);
       expect(run.stdout).toBe(exec);
