@@ -349,10 +349,11 @@ const CODEX_UPDATE_STEP = "codex update 1>&2 || true; ";
  * latest when none did. A CLI that still does not start ends the stage with
  * exit 78 and one line naming the volume, so a stage that holds the lock
  * never execs a CLI that did not start. Each npm step is cut at 240 s (10 s
- * more to die) and each check at 10 s (5 s more), so the lock is held at most
- * 560 s, under the 600 s a waiting stage gives it; a stage that cannot take
- * the lock in that time touches nothing, says so in one line and runs the
- * installed CLI. The lock is released before `exec`. A stage that cannot open
+ * more to die) and each check at 10 s (5 s more), so the timed steps hold
+ * the lock at most 545 s (the `rm -rf` removals are not timed), under the
+ * 600 s a waiting stage gives it; a stage that cannot take the lock in
+ * that time touches nothing, says so in one line and runs the installed
+ * CLI. The lock is released before `exec`. A stage that cannot open
  * the lock file (a directory or a file the agent cannot write in its place)
  * names it in one line and runs the plain update. An image without the
  * agent-owned prefix (no `NPM_CONFIG_PREFIX`), `flock` or a `timeout` that

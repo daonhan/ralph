@@ -349,10 +349,11 @@ directories, runs `codex update` when `codex --version` answers, then checks
 CLI that does not start. A CLI that does not start is removed and reinstalled with
 `npm install -g`: the version that ran before the update (a rollback), else `latest`.
 `timeout` cuts `codex update` and `npm install` at 240 s each (10 s more to die) and each
-`codex --version` at 10 s (5 s more), so a holder keeps the lock at most 560 s, under the
-600 s wait. A CLI that still does not start ends the stage with exit 78. A stage that cannot
-take the lock within 600 s skips the update and runs the installed CLI. A stage that cannot
-open the lock file (a directory, or a file the `agent` user cannot write, at that path) runs
+`codex --version` at 10 s (5 s more), so the timed steps hold the lock at most 545 s,
+under the 600 s wait; the `rm -rf` removals are not timed. A CLI that still does not
+start ends the stage with exit 78. A stage that cannot take the lock within 600 s skips
+the update and runs the installed CLI. A stage that cannot open the lock file (a
+directory, or a file the `agent` user cannot write, at that path) runs
 the plain update without the lock, check or repair. A repair, a rollback, exit 78, a lock
 not taken and a lock file not opened each print one `ralph:` line on stderr, so stdout stays
 the JSONL the runner decodes. An image without `NPM_CONFIG_PREFIX`, `flock` or `timeout`
