@@ -194,7 +194,7 @@ A missing utility (`ENOENT`) or early child exit degrades to a no-op with a one-
 
 `--notify` fires a best-effort OS toast + a terminal bell (`\x07` to stderr) on terminal events:
 
-- `notifyComplete` on sentinel hit or iteration-cap reached, but not when a stage failure stopped the run, even in the last iteration.
+- `notifyComplete` on sentinel hit or iteration-cap reached, but not when a stage failure stopped the run or the loop threw, even in the last iteration.
 - `notifyError` on SIGINT/SIGTERM, an uncaught loop error, or a stage failure that stops the run (a `NoRetryError`), with the iteration, the stage and the first line of its cause.
 
 Toast backends: Windows BurntToast (fallback `msg.exe`), macOS `osascript display notification`, Linux `notify-send`. All fire-and-forget; missing utilities are swallowed.
@@ -377,8 +377,8 @@ line with the CLI version from that stage's `ralph:` line and the update mode. T
 is final, ending the run, only when updates are off, when the stage's version line reports
 `codex update exit 0` or when it repaired the CLI from `latest`; otherwise the stage is
 retried, since the next update may bring a newer CLI.
-A refusal after the plain update is retried too, because that update prints no version
-line. `diagnoseCodexFailure` also names exit 78 by its `does not start` line, final
+A refusal after the plain update is retried too, because no version line reports its
+`exit 0`. `diagnoseCodexFailure` also names exit 78 by its `does not start` line, final
 unless npm exited 0, and a non-zero exit whose stderr holds `Missing optional dependency`,
 final only with `RALPH_CODEX_UPDATE=0` and otherwise retried, naming the volume remedy.
 

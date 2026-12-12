@@ -165,7 +165,7 @@ detach                on (log: /path/to/workspace/.ralph-tmp/logs/detached-12300
 
 `--notify` opts into a best-effort OS notification + terminal bell on every terminal event:
 
-- **Clean completion** — sentinel hit or iteration cap reached, unless a stage failure stopped the run → `info`-level notification.
+- **Clean completion** — sentinel hit or iteration cap reached, unless a stage failure stopped the run or the run threw → `info`-level notification.
 - **Unrecoverable failure** — uncaught exception, `SIGINT` (Ctrl-C), `SIGTERM` during a run, or a stage failure that stops the run (naming the iteration, the stage and the first line of its cause) → `error`-level notification.
 
 Calls are fire-and-forget: the loop never blocks on toast delivery, and a missing OS utility never crashes. A terminal bell (`\x07`) is written to stderr on every notification regardless of OS path, so even a headless terminal with no toast surface still gets an audible signal.
