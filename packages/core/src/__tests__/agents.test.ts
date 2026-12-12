@@ -1011,7 +1011,8 @@ describe("Codex adapter", () => {
 // throws, `loud`: it prints a line on stdout and exits 1, or `hangs`: it never
 // answers, so only a cut keeps it from logging `hung`), `update` what
 // `codex update` installs (a version, `broken` or `fail`), `registry` how npm
-// answers (`up`, `down`, or `lagging`: exit 0 without the platform package).
+// answers (`up`, `down`, or `lagging`: exit 0 without the platform package),
+// `latest` what npm installs for `@latest` (a version or `hangs`).
 // Both stubs log the lock if they run without it. Linux only: the script needs
 // flock and timeout, and bash on a Windows PATH may be WSL's.
 const CODEX_STUB = [
@@ -1114,6 +1115,8 @@ describe.skipIf(process.platform !== "linux")(
       state: string;
       update?: string;
       registry?: "up" | "down" | "lagging";
+      /** `hangs`: npm's latest release never answers `codex --version`. */
+      latest?: "hangs";
       /** npm's `.codex-*` directory left by an install killed halfway. */
       leftover?: boolean;
       /** false: an image without the agent-owned npm prefix. */
@@ -1155,7 +1158,11 @@ describe.skipIf(process.platform !== "linux")(
       chmodSync(join(stub, "codex"), 0o755);
       tool("npm", NPM_STUB);
       if (volume.busy) tool("flock", BUSY_FLOCK_STUB);
-      if (volume.hang || volume.state === "hangs") {
+      if (
+        volume.hang ||
+        volume.state === "hangs" ||
+        volume.latest === "hangs"
+      ) {
         tool("timeout", HANG_TIMEOUT_STUB);
       }
       if (volume.timeout === "rejects -k") {
@@ -1170,13 +1177,15 @@ describe.skipIf(process.platform !== "linux")(
       writeFileSync(join(stub, "state"), volume.state);
       writeFileSync(join(stub, "update"), volume.update ?? "fail");
       writeFileSync(join(stub, "registry"), volume.registry ?? "up");
-      writeFileSync(join(stub, "latest"), "0.177.3");
+      writeFileSync(join(stub, "latest"), volume.latest ?? "0.177.3");
       writeFileSync(join(stub, "hang"), volume.hang ?? "");
       // Without flock or timeout the system directories cannot be on PATH, so
-      // only the commands the plain update path runs are linked in, plus flock
-      // and the `true` the stubs' lock probes run when the image has flock.
-      const linked = ["bash", "cat", "mkdir"];
-      if (volume.flock !== false) linked.push("flock", "true");
+      // only the commands the plain update path runs are linked in, plus the
+      // `true` the timeout gate and the stubs' lock probes run, and whichever
+      // of flock and timeout the image has, so each case lacks only one.
+      const linked = ["bash", "cat", "mkdir", "true"];
+      if (volume.flock !== false) linked.push("flock");
+      if (volume.timeout !== false) linked.push("timeout");
       for (const name of linked) {
         const found = spawnSync("bash", ["-c", `type -P ${name}`], {
           encoding: "utf8",
@@ -1352,6 +1361,17 @@ describe.skipIf(process.platform !== "linux")(
       );
     });
 
+    it("stops with exit 78 when the reinstalled CLI's check runs past 10 s", () => {
+      const run = runSetup({ state: "broken", latest: "hangs" });
+      expect(run.status).toBe(78);
+      expect(run.stdout).toBe("");
+      expect(run.calls).toEqual(["timeout codex --version"]);
+      expect(run.npm).toEqual(["install -g @openai/codex@latest"]);
+      expect(run.lastError).toBe(
+        "ralph: the Codex CLI in volume ralph-codex-cli does not start after npm install -g @openai/codex@latest (npm exit 0: the release may still be publishing its platform package); rerun in a few minutes, or remove the volume when no Ralph run uses it: docker volume rm ralph-codex-cli"
+      );
+    });
+
     it("touches nothing and runs the installed CLI when the lock stays busy", () => {
       const run = runSetup({
         state: "0.156.1",
@@ -1398,6 +1418,7 @@ describe.skipIf(process.platform !== "linux")(
       expect(run.calls).toEqual(["update", "exec"]);
       expect(run.npm).toEqual([]);
       expect(run.state).toBe("0.177.3");
+      expect(run.errors).not.toContainEqual(expect.stringMatching(/^ralph:/));
     });
 
     it("runs the plain update on an image without flock", () => {
