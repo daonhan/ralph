@@ -309,10 +309,12 @@ export const CODEX_SKILLS_ROOT = "/home/agent/.agents/skills";
  * The image's codex CLI is frozen at build time, and a stale one is not merely
  * old: the server refuses models it predates ("The 'gpt-6-astra' model requires
  * a newer version of Codex", HTTP 400), which kills every stage of a run. So
- * every stage runs `codex update` first. npm owns the install, so the CLI lives
- * under an agent-owned prefix rather than the root-owned global one — that
- * directory is a named volume shared by every workspace on the host, so the
- * download is paid once and every later stage costs a version check.
+ * a stage runs `codex update` first, unless the guarded step below skips it.
+ * npm owns the install, so the CLI lives under an agent-owned prefix rather
+ * than the root-owned global one — that directory is a named volume shared by
+ * every workspace on the host, so the installed CLI outlives the stage. npm's
+ * download cache is not in the volume, so every stage's update downloads the
+ * release again.
  * `RALPH_CODEX_UPDATE=0` skips the update and the mount together: a volume left
  * mounted without updates would shadow a fresher image.
  */
@@ -328,10 +330,76 @@ export function codexUpdateEnabled(): boolean {
 // update (offline, registry down) leaves the installed version in place.
 const CODEX_UPDATE_STEP = "codex update 1>&2 || true; ";
 
+/**
+ * npm can leave the volume's CLI unable to start: a release whose platform
+ * package npm did not resolve (the launcher then throws `Missing optional
+ * dependency @openai/codex-linux-x64`), or an install killed halfway, whose
+ * leftover `.codex-*` directory makes every later `npm install -g` fail
+ * ENOTEMPTY. A CLI that does not start cannot run `codex update`, so without
+ * this step the volume stays broken for every later stage. `codex --version`
+ * is the check: the launcher answers it only by starting the native binary,
+ * though that does not prove a model turn will run. A check that exits
+ * non-zero, or runs past its 10 s cut, counts as a CLI that does not start.
+ *
+ * Every workspace on the host shares the volume, so the step holds a `flock`
+ * on a file in it; the kernel drops the lock when the stage ends, killed or
+ * not. Under the lock it removes npm's leftovers, records the version that
+ * starts, updates, and checks that the CLI still starts. When it does not, it
+ * removes the package and its bin link and reinstalls the version that
+ * started before the update (saying the update was rolled back), or the
+ * latest when none did. A CLI that still does not start ends the stage with
+ * exit 78 and one line naming the volume, so a stage that holds the lock
+ * never execs a CLI that did not start. Each npm step is cut at 240 s (10 s
+ * more to die) and each check at 10 s (5 s more), so the timed steps hold
+ * the lock at most 545 s (the `rm -rf` removals are not timed), under the
+ * 600 s a waiting stage gives it; a stage that cannot take the lock in
+ * that time touches nothing, says so in one line and runs the installed
+ * CLI. The lock is released before `exec`. A stage that cannot open
+ * the lock file (a directory or a file the agent cannot write in its place)
+ * names it in one line and runs the plain update. An image without the
+ * agent-owned prefix (no `NPM_CONFIG_PREFIX`), `flock` or a `timeout` that
+ * takes `-k` keeps the plain update.
+ */
+const CODEX_GUARDED_UPDATE_STEP =
+  'if [ -n "$NPM_CONFIG_PREFIX" ] && command -v flock >/dev/null && timeout -k 1 1 true >/dev/null 2>&1; then ' +
+  'if ! { : 9>>"$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"; } 2>/dev/null; then ' +
+  `echo "ralph: could not open the Codex CLI update lock file $NPM_CONFIG_PREFIX/.ralph-codex-update.lock in volume ${CODEX_CLI_VOLUME}; this stage runs codex update without the lock, check or repair" >&2; ` +
+  CODEX_UPDATE_STEP +
+  "else " +
+  "{ if flock -w 600 9; then " +
+  'rm -rf "$NPM_CONFIG_PREFIX"/lib/node_modules/@openai/.codex-*; ' +
+  "prev=$(timeout -k 5 10 codex --version 2>/dev/null) || prev=; prev=${prev#codex-cli }; " +
+  'if [ -n "$prev" ]; then timeout -k 10 240 codex update 1>&2 || true; fi; ' +
+  "if ! v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
+  'case "$prev" in [0-9]*) want=$prev ;; *) want=latest ;; esac; ' +
+  'rm -rf "$NPM_CONFIG_PREFIX/lib/node_modules/@openai/codex" "$NPM_CONFIG_PREFIX/bin/codex"; ' +
+  'timeout -k 10 240 npm install -g "@openai/codex@$want" 1>&2; rc=$?; ' +
+  "if ! v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
+  'case $rc in 0) why="npm exit 0: the release may still be publishing its platform package"; when="in a few minutes" ;; ' +
+  '124) why="npm install -g ran past 240 s"; when="once the npm registry answers" ;; ' +
+  '*) why="npm exit $rc"; when="once the npm registry answers" ;; esac; ' +
+  `echo "ralph: the Codex CLI in volume ${CODEX_CLI_VOLUME} does not start after npm install -g @openai/codex@$want ($why); rerun $when, or remove the volume when no Ralph run uses it: docker volume rm ${CODEX_CLI_VOLUME}" >&2; ` +
+  "exit 78; " +
+  "fi; " +
+  'if [ -n "$prev" ]; then ' +
+  `echo "ralph: codex update left the Codex CLI in volume ${CODEX_CLI_VOLUME} unable to start; rolled back to $v" >&2; ` +
+  "else " +
+  `echo "ralph: repaired the Codex CLI in volume ${CODEX_CLI_VOLUME}: $v" >&2; ` +
+  "fi; " +
+  "fi; " +
+  "else " +
+  `echo "ralph: could not take the Codex CLI update lock in volume ${CODEX_CLI_VOLUME} within 600 s; this stage skips the update" >&2; ` +
+  "fi; " +
+  '} 9>>"$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"; ' +
+  "fi; " +
+  "else " +
+  CODEX_UPDATE_STEP +
+  "fi; ";
+
 export function codexSetupScript(): string {
   return (
     'mkdir -p "$CODEX_HOME"; ' +
-    (codexUpdateEnabled() ? CODEX_UPDATE_STEP : "") +
+    (codexUpdateEnabled() ? CODEX_GUARDED_UPDATE_STEP : "") +
     "for f in auth.json config.toml AGENTS.md; do " +
     `if [ -f "${CODEX_CREDS_MOUNT}/$f" ]; then cp "${CODEX_CREDS_MOUNT}/$f" "$CODEX_HOME/"; fi; ` +
     "done; " +

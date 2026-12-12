@@ -64,12 +64,18 @@ The trust boundary is:
   workspace on the host, mounted at `/home/agent/.local`). Set `RALPH_CLAUDE_UPDATE=0`
   to pin the stage to the image's baked copy and drop the volume mount.
 
-- **The Codex sandbox does the same.** Every Codex stage runs `codex update` before
+- **The Codex sandbox does the same.** A Codex stage runs `codex update` before
   its own command, fetching from the npm registry with the same trust as the
   build-time `npm install --global "@openai/codex@${CODEX_VERSION}"`, and caches it
   in the host-wide named Docker volume `ralph-codex-cli` (mounted at the agent-owned
-  npm prefix `/home/agent/.npm-global`). Set `RALPH_CODEX_UPDATE=0` to pin the stage
-  to the copy the image ships and drop the volume mount.
+  npm prefix `/home/agent/.npm-global`). A stage skips the update when it cannot
+  take the update lock within 600 s or holds it with a CLI that does not start.
+  If it cannot open the volume's lock file, it runs a plain `codex update` with
+  no check or repair. When the CLI does not start in a stage that holds that
+  lock, the setup script removes the package from that prefix and reinstalls it
+  with `npm install -g @openai/codex@<version>`, with the same npm trust. Set
+  `RALPH_CODEX_UPDATE=0` to pin the stage to the copy the image ships and drop the
+  volume mount.
 
 - **The run event log is advisory, not a security boundary.** Each run's
   `.ralph/history/<runId>.jsonl` sits in the bind-mounted workspace the agent can
