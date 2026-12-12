@@ -68,8 +68,11 @@ The trust boundary is:
   its own command, fetching from the npm registry with the same trust as the
   build-time `npm install --global "@openai/codex@${CODEX_VERSION}"`, and caches it
   in the host-wide named Docker volume `ralph-codex-cli` (mounted at the agent-owned
-  npm prefix `/home/agent/.npm-global`). Set `RALPH_CODEX_UPDATE=0` to pin the stage
-  to the copy the image ships and drop the volume mount.
+  npm prefix `/home/agent/.npm-global`). When the CLI does not start, the setup
+  script removes the package from that prefix and reinstalls it with
+  `npm install -g @openai/codex@<version>`, with the same npm trust. Set
+  `RALPH_CODEX_UPDATE=0` to pin the stage to the copy the image ships and drop the
+  volume mount.
 
 - **The run event log is advisory, not a security boundary.** Each run's
   `.ralph/history/<runId>.jsonl` sits in the bind-mounted workspace the agent can
