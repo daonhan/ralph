@@ -722,31 +722,37 @@ describe("Codex adapter", () => {
   // (EPERM on the unix socket / symlinks Codex creates at startup).
   const setupScript =
     'mkdir -p "$CODEX_HOME"; ' +
-    'if [ -n "$NPM_CONFIG_PREFIX" ] && command -v flock >/dev/null; then ' +
+    'if [ -n "$NPM_CONFIG_PREFIX" ] && command -v flock >/dev/null && command -v timeout >/dev/null; then ' +
+    'if ! { : 9>>"$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"; } 2>/dev/null; then ' +
+    'echo "ralph: could not open the Codex CLI update lock file $NPM_CONFIG_PREFIX/.ralph-codex-update.lock in volume ralph-codex-cli; this stage runs codex update without the lock, check or repair" >&2; ' +
+    "codex update 1>&2 || true; " +
+    "else " +
     "{ if flock -w 600 9; then " +
     'rm -rf "$NPM_CONFIG_PREFIX"/lib/node_modules/@openai/.codex-*; ' +
-    "prev=$(codex --version 2>/dev/null); prev=${prev#codex-cli }; " +
+    "prev=$(timeout -k 5 10 codex --version 2>/dev/null) || prev=; prev=${prev#codex-cli }; " +
     'if [ -n "$prev" ]; then timeout -k 10 240 codex update 1>&2 || true; fi; ' +
-    "if ! codex --version >/dev/null 2>&1; then " +
+    "if ! timeout -k 5 10 codex --version >/dev/null 2>&1; then " +
     'case "$prev" in [0-9]*) want=$prev ;; *) want=latest ;; esac; ' +
     'rm -rf "$NPM_CONFIG_PREFIX/lib/node_modules/@openai/codex" "$NPM_CONFIG_PREFIX/bin/codex"; ' +
     'timeout -k 10 240 npm install -g "@openai/codex@$want" 1>&2; rc=$?; ' +
-    "if ! codex --version >/dev/null 2>&1; then " +
+    "if ! timeout -k 5 10 codex --version >/dev/null 2>&1; then " +
     'case $rc in 0) why="npm exit 0: the release may still be publishing its platform package"; when="in a few minutes" ;; ' +
+    '124) why="npm install -g ran past 240 s"; when="once the npm registry answers" ;; ' +
     '*) why="npm exit $rc"; when="once the npm registry answers" ;; esac; ' +
     'echo "ralph: the Codex CLI in volume ralph-codex-cli does not start after npm install -g @openai/codex@$want ($why); rerun $when, or remove the volume when no Ralph run uses it: docker volume rm ralph-codex-cli" >&2; ' +
     "exit 78; " +
     "fi; " +
     'if [ -n "$prev" ]; then ' +
-    'echo "ralph: codex update left the Codex CLI in volume ralph-codex-cli unable to start; rolled back to $(codex --version)" >&2; ' +
+    'echo "ralph: codex update left the Codex CLI in volume ralph-codex-cli unable to start; rolled back to $(timeout -k 5 10 codex --version)" >&2; ' +
     "else " +
-    'echo "ralph: repaired the Codex CLI in volume ralph-codex-cli: $(codex --version)" >&2; ' +
+    'echo "ralph: repaired the Codex CLI in volume ralph-codex-cli: $(timeout -k 5 10 codex --version)" >&2; ' +
     "fi; " +
     "fi; " +
     "else " +
-    'echo "ralph: another stage held the Codex CLI update lock in volume ralph-codex-cli for 600 s; this stage skips the update" >&2; ' +
+    'echo "ralph: could not take the Codex CLI update lock in volume ralph-codex-cli within 600 s; this stage skips the update" >&2; ' +
     "fi; " +
     '} 9>>"$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"; ' +
+    "fi; " +
     "else codex update 1>&2 || true; fi; " +
     "for f in auth.json config.toml AGENTS.md; do " +
     'if [ -f "/mnt/codex-creds/$f" ]; then cp "/mnt/codex-creds/$f" "$CODEX_HOME/"; fi; ' +
@@ -1001,12 +1007,13 @@ describe("Codex adapter", () => {
 // The real setup script under bash, with stub `codex` and `npm`. The stub
 // codex lives in the volume's bin, as the real one does, so the repair's
 // `rm -rf` removes it and only the stub npm puts it back. Stub state lives in
-// files: `state` is the installed CLI (a version, or `broken`: the launcher
-// throws), `update` what `codex update` installs (a version, `broken` or
-// `fail`), `registry` how npm answers (`up`, `down`, or `lagging`: exit 0
-// without the platform package). Both stubs log the lock if they run without
-// it. Linux only: the script needs flock and timeout, and bash on a Windows
-// PATH may be WSL's.
+// files: `state` is the installed CLI (a version, `broken`: the launcher
+// throws, `loud`: it prints a line on stdout and exits 1, or `hangs`: it never
+// answers, so only a cut keeps it from logging `hung`), `update` what
+// `codex update` installs (a version, `broken` or `fail`), `registry` how npm
+// answers (`up`, `down`, or `lagging`: exit 0 without the platform package).
+// Both stubs log the lock if they run without it. Linux only: the script needs
+// flock and timeout, and bash on a Windows PATH may be WSL's.
 const CODEX_STUB = [
   "#!/usr/bin/env bash",
   'lock="$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"',
@@ -1016,6 +1023,8 @@ const CODEX_STUB = [
   '  echo "Error: Missing optional dependency @openai/codex-linux-x64." >&2',
   "  exit 1",
   "fi",
+  'if [ "$state" = loud ]; then echo "node: launcher failed"; exit 1; fi',
+  'if [ "$state" = hangs ]; then echo "hung $1" >> "$STUB/calls"; exit 1; fi',
   'if [ "$1" = --version ]; then echo "codex-cli $state"; exit 0; fi',
   'if [ "$1" = update ]; then',
   '  echo "codex update report"',
@@ -1061,15 +1070,21 @@ const BUSY_FLOCK_STUB = [
   "",
 ].join(EOL);
 
-// Stands in for `timeout -k 10 240 <command>`: the command named in
+// Stands in for `timeout -k <grace> <limit> <command>`: the npm step named in
 // `$STUB/hang` is cut as if it ran past 240 s (a cut `codex update` leaves the
-// launcher without its native package), and every other command runs.
+// launcher without its native package), a `codex --version` of a CLI that
+// `hangs` is cut at its 10 s, and every other command runs.
 const HANG_TIMEOUT_STUB = [
   "#!/usr/bin/env bash",
+  "limit=$3",
   "shift 3",
-  'if [ "$1" = "$(cat "$STUB/hang")" ]; then',
+  'if [ "$limit" = 240 ] && [ "$1" = "$(cat "$STUB/hang")" ]; then',
   '  if [ "$1" = codex ]; then echo broken > "$STUB/state"; fi',
   '  echo "timeout $1" >> "$STUB/calls"',
+  "  exit 124",
+  "fi",
+  'if [ "$limit" = 10 ] && [ "$2" = --version ] && [ "$(cat "$STUB/state")" = hangs ]; then',
+  '  echo "timeout $1 $2" >> "$STUB/calls"',
   "  exit 124",
   "fi",
   'exec "$@"',
@@ -1096,10 +1111,14 @@ describe.skipIf(process.platform !== "linux")(
       prefix?: boolean;
       /** false: an image without flock. */
       flock?: boolean;
+      /** false: an image with flock but without timeout. */
+      timeout?: boolean;
       /** Another stage holds the update lock past the 600 s wait. */
       busy?: boolean;
       /** The npm step that runs past its 240 s cut. */
       hang?: "codex" | "npm";
+      /** A directory where the lock file goes, so it cannot be opened. */
+      lockDir?: boolean;
     };
 
     function runSetup(volume: Volume) {
@@ -1116,6 +1135,8 @@ describe.skipIf(process.platform !== "linux")(
       mkdirSync(join(prefix, "bin"), { recursive: true });
       mkdirSync(join(scope, "codex"), { recursive: true });
       if (volume.leftover) mkdirSync(join(scope, ".codex-3VTs2Vhq"));
+      const lock = join(prefix, ".ralph-codex-update.lock");
+      if (volume.lockDir) mkdirSync(lock);
       const tool = (name: string, body: string) => {
         writeFileSync(join(tools, name), body);
         chmodSync(join(tools, name), 0o755);
@@ -1124,7 +1145,9 @@ describe.skipIf(process.platform !== "linux")(
       chmodSync(join(stub, "codex"), 0o755);
       tool("npm", NPM_STUB);
       if (volume.busy) tool("flock", BUSY_FLOCK_STUB);
-      if (volume.hang) tool("timeout", HANG_TIMEOUT_STUB);
+      if (volume.hang || volume.state === "hangs") {
+        tool("timeout", HANG_TIMEOUT_STUB);
+      }
       const codex =
         volume.prefix === false
           ? join(tools, "codex")
@@ -1136,10 +1159,13 @@ describe.skipIf(process.platform !== "linux")(
       writeFileSync(join(stub, "registry"), volume.registry ?? "up");
       writeFileSync(join(stub, "latest"), "0.177.3");
       writeFileSync(join(stub, "hang"), volume.hang ?? "");
-      // Without flock the system directories cannot be on PATH, so only the
-      // commands the plain update path runs are linked in.
-      for (const name of ["bash", "cat", "mkdir"]) {
-        const found = spawnSync("bash", ["-c", `command -v ${name}`], {
+      // Without flock or timeout the system directories cannot be on PATH, so
+      // only the commands the plain update path runs are linked in, plus flock
+      // and the `true` the stubs' lock probes run when the image has flock.
+      const linked = ["bash", "cat", "mkdir"];
+      if (volume.flock !== false) linked.push("flock", "true");
+      for (const name of linked) {
+        const found = spawnSync("bash", ["-c", `type -P ${name}`], {
           encoding: "utf8",
         }).stdout.trim();
         symlinkSync(found, join(system, name));
@@ -1150,7 +1176,9 @@ describe.skipIf(process.platform !== "linux")(
         PATH: [
           join(prefix, "bin"),
           tools,
-          ...(volume.flock === false ? [system] : ["/usr/bin", "/bin"]),
+          ...(volume.flock === false || volume.timeout === false
+            ? [system]
+            : ["/usr/bin", "/bin"]),
         ].join(":"),
         STUB: stub,
         CODEX_HOME: join(root, "codex-home"),
@@ -1169,11 +1197,13 @@ describe.skipIf(process.platform !== "linux")(
         status: result.status,
         stdout: result.stdout,
         lastError: result.stderr.trimEnd().split(EOL).at(-1),
+        errors: result.stderr.trimEnd().split(EOL),
         calls: lines("calls"),
         npm: lines("npm.log"),
         state: readFileSync(join(stub, "state"), "utf8").trim(),
         leftover: existsSync(join(scope, ".codex-3VTs2Vhq")),
-        lockFile: existsSync(join(prefix, ".ralph-codex-update.lock")),
+        lockFile: existsSync(lock),
+        lock,
       };
     }
 
@@ -1205,6 +1235,7 @@ describe.skipIf(process.platform !== "linux")(
       });
       expect(run.status).toBe(0);
       expect(run.stdout).toBe(exec);
+      expect(run.calls).toEqual(["update", "exec"]);
       expect(run.npm).toEqual([]);
       expect(run.state).toBe("0.177.3");
       expect(run.leftover).toBe(false);
@@ -1215,6 +1246,32 @@ describe.skipIf(process.platform !== "linux")(
       expect(run.status).toBe(0);
       expect(run.stdout).toBe(exec);
       expect(run.calls).toEqual(["exec"]);
+      expect(run.npm).toEqual(["install -g @openai/codex@latest"]);
+      expect(run.lastError).toBe(
+        "ralph: repaired the Codex CLI in volume ralph-codex-cli: codex-cli 0.177.3"
+      );
+    });
+
+    it("reinstalls the latest CLI over a launcher that prints and exits 1", () => {
+      const run = runSetup({ state: "loud", update: "0.177.3" });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toBe(exec);
+      expect(run.calls).toEqual(["exec"]);
+      expect(run.npm).toEqual(["install -g @openai/codex@latest"]);
+      expect(run.lastError).toBe(
+        "ralph: repaired the Codex CLI in volume ralph-codex-cli: codex-cli 0.177.3"
+      );
+    });
+
+    it("counts a codex --version cut at 10 s as a CLI that does not start", () => {
+      const run = runSetup({ state: "hangs", update: "0.177.3" });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toBe(exec);
+      expect(run.calls).toEqual([
+        "timeout codex --version",
+        "timeout codex --version",
+        "exec",
+      ]);
       expect(run.npm).toEqual(["install -g @openai/codex@latest"]);
       expect(run.lastError).toBe(
         "ralph: repaired the Codex CLI in volume ralph-codex-cli: codex-cli 0.177.3"
@@ -1267,7 +1324,7 @@ describe.skipIf(process.platform !== "linux")(
       expect(run.calls).toEqual(["timeout npm"]);
       expect(run.npm).toEqual([]);
       expect(run.lastError).toBe(
-        "ralph: the Codex CLI in volume ralph-codex-cli does not start after npm install -g @openai/codex@latest (npm exit 124); rerun once the npm registry answers, or remove the volume when no Ralph run uses it: docker volume rm ralph-codex-cli"
+        "ralph: the Codex CLI in volume ralph-codex-cli does not start after npm install -g @openai/codex@latest (npm install -g ran past 240 s); rerun once the npm registry answers, or remove the volume when no Ralph run uses it: docker volume rm ralph-codex-cli"
       );
     });
 
@@ -1296,8 +1353,25 @@ describe.skipIf(process.platform !== "linux")(
       expect(run.state).toBe("0.156.1");
       expect(run.leftover).toBe(true);
       expect(run.lastError).toBe(
-        "ralph: another stage held the Codex CLI update lock in volume ralph-codex-cli for 600 s; this stage skips the update"
+        "ralph: could not take the Codex CLI update lock in volume ralph-codex-cli within 600 s; this stage skips the update"
       );
+    });
+
+    it("names the lock file and runs the plain update when it cannot open it", () => {
+      const run = runSetup({
+        state: "0.156.1",
+        update: "0.177.3",
+        lockDir: true,
+      });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toBe(exec);
+      expect(run.calls).toEqual(["update", "update unlocked", "exec"]);
+      expect(run.npm).toEqual([]);
+      expect(run.state).toBe("0.177.3");
+      expect(run.errors).toEqual([
+        `ralph: could not open the Codex CLI update lock file ${run.lock} in volume ralph-codex-cli; this stage runs codex update without the lock, check or repair`,
+        "codex update report",
+      ]);
     });
 
     it("runs the plain update on an image without the agent-owned prefix", () => {
@@ -1325,6 +1399,19 @@ describe.skipIf(process.platform !== "linux")(
       expect(run.npm).toEqual([]);
       expect(run.state).toBe("0.177.3");
       expect(run.lockFile).toBe(false);
+    });
+
+    it("runs the plain update on an image without timeout", () => {
+      const run = runSetup({
+        state: "0.156.1",
+        update: "0.177.3",
+        timeout: false,
+      });
+      expect(run.status).toBe(0);
+      expect(run.stdout).toBe(exec);
+      expect(run.calls).toEqual(["update", "update unlocked", "exec"]);
+      expect(run.npm).toEqual([]);
+      expect(run.state).toBe("0.177.3");
     });
   }
 );

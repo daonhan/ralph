@@ -337,7 +337,8 @@ const CODEX_UPDATE_STEP = "codex update 1>&2 || true; ";
  * ENOTEMPTY. A CLI that does not start cannot run `codex update`, so without
  * this step the volume stays broken for every later stage. `codex --version`
  * is the check: the launcher answers it only by starting the native binary,
- * though that does not prove a model turn will run.
+ * though that does not prove a model turn will run. A check that exits
+ * non-zero, or runs past its 10 s cut, counts as a CLI that does not start.
  *
  * Every workspace on the host shares the volume, so the step holds a `flock`
  * on a file in it; the kernel drops the lock when the stage ends, killed or
@@ -348,38 +349,47 @@ const CODEX_UPDATE_STEP = "codex update 1>&2 || true; ";
  * latest when none did. A CLI that still does not start ends the stage with
  * exit 78 and one line naming the volume, so a stage that holds the lock
  * never execs a CLI that did not start. Each npm step is cut at 240 s (10 s
- * more to die), so the lock is held well under the 600 s a waiting stage
- * gives it; a stage whose wait runs out touches nothing, says so in one line
- * and runs the installed CLI. The lock is released before `exec`. An image
- * without the agent-owned prefix (no `NPM_CONFIG_PREFIX`) or without `flock`
- * keeps the plain update.
+ * more to die) and each check at 10 s (5 s more), so the lock is held at most
+ * 560 s, under the 600 s a waiting stage gives it; a stage that cannot take
+ * the lock in that time touches nothing, says so in one line and runs the
+ * installed CLI. The lock is released before `exec`. A stage that cannot open
+ * the lock file (a directory or a file the agent cannot write in its place)
+ * names it in one line and runs the plain update. An image without the
+ * agent-owned prefix (no `NPM_CONFIG_PREFIX`), `flock` or `timeout` keeps the
+ * plain update.
  */
 const CODEX_GUARDED_UPDATE_STEP =
-  'if [ -n "$NPM_CONFIG_PREFIX" ] && command -v flock >/dev/null; then ' +
+  'if [ -n "$NPM_CONFIG_PREFIX" ] && command -v flock >/dev/null && command -v timeout >/dev/null; then ' +
+  'if ! { : 9>>"$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"; } 2>/dev/null; then ' +
+  `echo "ralph: could not open the Codex CLI update lock file $NPM_CONFIG_PREFIX/.ralph-codex-update.lock in volume ${CODEX_CLI_VOLUME}; this stage runs codex update without the lock, check or repair" >&2; ` +
+  CODEX_UPDATE_STEP +
+  "else " +
   "{ if flock -w 600 9; then " +
   'rm -rf "$NPM_CONFIG_PREFIX"/lib/node_modules/@openai/.codex-*; ' +
-  "prev=$(codex --version 2>/dev/null); prev=${prev#codex-cli }; " +
+  "prev=$(timeout -k 5 10 codex --version 2>/dev/null) || prev=; prev=${prev#codex-cli }; " +
   'if [ -n "$prev" ]; then timeout -k 10 240 codex update 1>&2 || true; fi; ' +
-  "if ! codex --version >/dev/null 2>&1; then " +
+  "if ! timeout -k 5 10 codex --version >/dev/null 2>&1; then " +
   'case "$prev" in [0-9]*) want=$prev ;; *) want=latest ;; esac; ' +
   'rm -rf "$NPM_CONFIG_PREFIX/lib/node_modules/@openai/codex" "$NPM_CONFIG_PREFIX/bin/codex"; ' +
   'timeout -k 10 240 npm install -g "@openai/codex@$want" 1>&2; rc=$?; ' +
-  "if ! codex --version >/dev/null 2>&1; then " +
+  "if ! timeout -k 5 10 codex --version >/dev/null 2>&1; then " +
   'case $rc in 0) why="npm exit 0: the release may still be publishing its platform package"; when="in a few minutes" ;; ' +
+  '124) why="npm install -g ran past 240 s"; when="once the npm registry answers" ;; ' +
   '*) why="npm exit $rc"; when="once the npm registry answers" ;; esac; ' +
   `echo "ralph: the Codex CLI in volume ${CODEX_CLI_VOLUME} does not start after npm install -g @openai/codex@$want ($why); rerun $when, or remove the volume when no Ralph run uses it: docker volume rm ${CODEX_CLI_VOLUME}" >&2; ` +
   "exit 78; " +
   "fi; " +
   'if [ -n "$prev" ]; then ' +
-  `echo "ralph: codex update left the Codex CLI in volume ${CODEX_CLI_VOLUME} unable to start; rolled back to $(codex --version)" >&2; ` +
+  `echo "ralph: codex update left the Codex CLI in volume ${CODEX_CLI_VOLUME} unable to start; rolled back to $(timeout -k 5 10 codex --version)" >&2; ` +
   "else " +
-  `echo "ralph: repaired the Codex CLI in volume ${CODEX_CLI_VOLUME}: $(codex --version)" >&2; ` +
+  `echo "ralph: repaired the Codex CLI in volume ${CODEX_CLI_VOLUME}: $(timeout -k 5 10 codex --version)" >&2; ` +
   "fi; " +
   "fi; " +
   "else " +
-  `echo "ralph: another stage held the Codex CLI update lock in volume ${CODEX_CLI_VOLUME} for 600 s; this stage skips the update" >&2; ` +
+  `echo "ralph: could not take the Codex CLI update lock in volume ${CODEX_CLI_VOLUME} within 600 s; this stage skips the update" >&2; ` +
   "fi; " +
   '} 9>>"$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"; ' +
+  "fi; " +
   "else " +
   CODEX_UPDATE_STEP +
   "fi; ";
