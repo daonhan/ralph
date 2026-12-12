@@ -356,9 +356,9 @@ the update and runs the installed CLI. A stage that cannot open the lock file (a
 directory, or a file the `agent` user cannot write, at that path) runs
 the plain update without the lock, check or repair. A repair, a rollback, exit 78, a lock
 not taken and a lock file not opened each print one `ralph:` line on stderr, so stdout stays
-the JSONL the runner decodes. An image without `NPM_CONFIG_PREFIX`, `flock` or `timeout`
-keeps the plain `codex update 1>&2 || true;`. `RALPH_CODEX_UPDATE=0` drops the update and
-the mount together.
+the JSONL the runner decodes. An image without `NPM_CONFIG_PREFIX`, `flock` or a `timeout`
+that takes `-k` keeps the plain `codex update 1>&2 || true;`. `RALPH_CODEX_UPDATE=0` drops
+the update and the mount together.
 
 Flag/environment tuning is resolved once per run by `resolveAgentTuning`
 (`agents/index.ts`) and handed to every stage. Each field takes the first source

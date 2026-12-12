@@ -309,11 +309,12 @@ export const CODEX_SKILLS_ROOT = "/home/agent/.agents/skills";
  * The image's codex CLI is frozen at build time, and a stale one is not merely
  * old: the server refuses models it predates ("The 'gpt-6-astra' model requires
  * a newer version of Codex", HTTP 400), which kills every stage of a run. So
- * every stage runs `codex update` first. npm owns the install, so the CLI lives
- * under an agent-owned prefix rather than the root-owned global one — that
- * directory is a named volume shared by every workspace on the host, so the
- * installed CLI outlives the stage. npm's download cache is not in the volume,
- * so every stage's update downloads the release again.
+ * a stage runs `codex update` first, unless the guarded step below skips it.
+ * npm owns the install, so the CLI lives under an agent-owned prefix rather
+ * than the root-owned global one — that directory is a named volume shared by
+ * every workspace on the host, so the installed CLI outlives the stage. npm's
+ * download cache is not in the volume, so every stage's update downloads the
+ * release again.
  * `RALPH_CODEX_UPDATE=0` skips the update and the mount together: a volume left
  * mounted without updates would shadow a fresher image.
  */
