@@ -574,7 +574,9 @@ export function diagnoseCodexFailure(
   ]
     .filter(Boolean)
     .join(" ");
-  const said = /[.!?]$/.test(refusal.text) ? refusal.text : `${refusal.text}.`;
+  // One line: the stop line and the --notify text keep only the first.
+  const text = refusal.text.replace(/\s+/g, " ").trim();
+  const said = /[.!?]$/.test(text) ? text : `${text}.`;
   const ran = cli.version ?? "a Codex CLI that did not report its version";
   const mode = updates ? "updates on" : "updates off (RALPH_CODEX_UPDATE=0)";
   return {

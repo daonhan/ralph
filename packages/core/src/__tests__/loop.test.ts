@@ -581,6 +581,24 @@ describe("runLoop", () => {
     expect(mocks.notifyComplete).not.toHaveBeenCalled();
   });
 
+  it("notifies once when a final failure's run end cannot be written", async () => {
+    const dirs = makeDirs();
+    roots.push(dirs.root);
+    mocks.runStage.mockRejectedValueOnce(
+      new NoRetryError("ralph: named cause")
+    );
+    faults.write = (data) =>
+      String(data).includes('"run.ended"') &&
+      String(data).includes('"reason":"failed"');
+
+    await expect(
+      runLoop(loopOptions(dirs, { iterations: 1, notify: true }))
+    ).rejects.toThrow("ENOSPC");
+
+    expect(mocks.notifyError).toHaveBeenCalledTimes(1);
+    expect(mocks.notifyComplete).not.toHaveBeenCalled();
+  });
+
   it("retries a failed stage before continuing", async () => {
     vi.useFakeTimers();
     const dirs = makeDirs();

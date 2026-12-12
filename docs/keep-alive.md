@@ -94,7 +94,7 @@ Defaults:
 | Max retries | `3`           |
 | Backoff     | `5s, 30s, 2m` |
 
-After the retry budget is exhausted, the failing stage is **skipped** — the loop moves on to the next iteration instead of throwing out of `runLoop`. A persistent gate-stage failure simply means no sentinel was seen, so the loop keeps iterating until it hits the iteration cap.
+After the retry budget is exhausted, the failing stage is **skipped** — the loop moves on to the next iteration instead of throwing out of `runLoop`. A persistent gate-stage failure simply means no sentinel was seen, so the loop keeps iterating until it hits the iteration cap. A failure the agent adapter marks final is never retried: it ends the run `failed` at once, with no later stage or iteration.
 
 Each retry is announced both on stderr and as a one-line marker appended to the per-stage NDJSON log:
 
@@ -165,8 +165,8 @@ detach                on (log: /path/to/workspace/.ralph-tmp/logs/detached-12300
 
 `--notify` opts into a best-effort OS notification + terminal bell on every terminal event:
 
-- **Clean completion** — sentinel hit or iteration cap reached → `info`-level notification.
-- **Unrecoverable failure** — uncaught exception, `SIGINT` (Ctrl-C), or `SIGTERM` during a run → `error`-level notification.
+- **Clean completion** — sentinel hit or iteration cap reached, unless a stage failure stopped the run → `info`-level notification.
+- **Unrecoverable failure** — uncaught exception, `SIGINT` (Ctrl-C), `SIGTERM` during a run, or a stage failure that stops the run (naming the iteration, the stage and the first line of its cause) → `error`-level notification.
 
 Calls are fire-and-forget: the loop never blocks on toast delivery, and a missing OS utility never crashes. A terminal bell (`\x07`) is written to stderr on every notification regardless of OS path, so even a headless terminal with no toast surface still gets an audible signal.
 

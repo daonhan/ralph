@@ -1680,6 +1680,16 @@ describe("Codex failure diagnosis", () => {
     });
   });
 
+  it("keeps a refusal that holds a line break on one line", () => {
+    updatesOff();
+    const wrapped =
+      "The 'gpt-0-ralph-probe' model is not supported\nwhen using Codex with a ChatGPT account.";
+    expect(decoder(wrapped, [image])).toEqual({
+      message: `ralph: Codex refused the model gpt-0-ralph-probe: ${bare} This stage ran codex-cli 0.156.1 with updates off (RALPH_CODEX_UPDATE=0); ${hint}`,
+      final: true,
+    });
+  });
+
   it("leaves other decoder failures alone", () => {
     updatesOff();
     expect(decoder("codex turn failed", [image])).toBeUndefined();

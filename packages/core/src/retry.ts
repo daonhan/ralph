@@ -4,7 +4,7 @@ export type WithRetriesOptions = {
   /** Wait between attempts. backoffMs[i] is the wait before attempt i+1.
    *  When attempts exceed array length, the last value is reused. */
   backoffMs: readonly number[];
-  /** Fires after each failed attempt, before the wait. */
+  /** Fires after each failed attempt that will be retried, before the wait. */
   onAttempt?: (attempt: number, err: unknown) => void;
   /** Injected for tests so no real wall-clock waits occur. */
   sleep?: (ms: number) => Promise<void>;
