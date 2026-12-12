@@ -58,7 +58,7 @@ runLoop (loop.ts)
    finally: release wake-lock, off() signal handlers, [--notify] toast
 ```
 
-The bin layer is thin: it parses flags, resolves three directories and the provider selection, and calls `runLoop` with a stage chain plus an `inputs` string. `runLoop` owns the iteration, signal handling, wake-lock, retries, and the sentinel gate without provider-specific branches. `renderTemplate` is a pure-ish synchronous string transform that may shell out to the **host** to expand tags. `runStage` is the only thing that talks to Docker; an agent adapter supplies the command, selected-provider credentials, environment, and JSONL decoder, and optionally `diagnoseFailure`, which names a failed attempt's cause and can mark it final. `streamDocker` renders normalized assistant/tool/diagnostic events and returns the decoder's completion as the stage value.
+The bin layer is thin: it parses flags, resolves three directories and the provider selection, and calls `runLoop` with a stage chain plus an `inputs` string. `runLoop` owns the iteration, signal handling, wake-lock, retries, and the sentinel gate without provider-specific branches. `renderTemplate` is a pure-ish synchronous string transform that may shell out to the **host** to expand tags. `runner.ts` is the only module that talks to Docker, and `runStage` runs each stage through it; an agent adapter supplies the command, selected-provider credentials, environment, and JSONL decoder, and optionally `diagnoseFailure`, which names a failed attempt's cause and can mark it final. `streamDocker` renders normalized assistant/tool/diagnostic events and returns the decoder's completion as the stage value.
 
 `ensureImage` runs exactly once, before the iteration loop, so a missing/floating image is resolved a single time per run.
 
@@ -356,10 +356,9 @@ CLI that does not start. A CLI that does not start is removed and reinstalled wi
 `timeout` cuts `codex update` and `npm install` at 240 s each (10 s more to die) and each
 `codex --version` at 10 s (5 s more), so the timed steps hold the lock at most 545 s,
 under the 600 s wait; the `rm -rf` removals are not timed. A CLI that still does not
-start ends the stage with exit 78, which ends the run unless npm exited 0. A stage that
-cannot take the lock within 600 s skips
-the update and runs the installed CLI. A stage that cannot open the lock file (a
-directory, or a file the `agent` user cannot write, at that path) runs
+start ends the stage with exit 78, which ends the run unless npm exited 0. A stage that cannot
+take the lock within 600 s skips the update and runs the installed CLI. A stage that cannot
+open the lock file (a directory, or a file the `agent` user cannot write, at that path) runs
 the plain update without the lock, check or repair. A repair, a rollback, exit 78, a lock
 not taken and a lock file not opened each print one `ralph:` line on stderr, so stdout stays
 the JSONL the runner decodes. An image without `NPM_CONFIG_PREFIX`, `flock` or a `timeout`
@@ -370,7 +369,8 @@ first names it, from a `codex --version` cut at 10 s that prints nothing when it
 where the outcome is `exit <n>`, `not run`, `skipped: the lock stayed busy` or
 `ran without the lock`, or, with `RALPH_CODEX_UPDATE=0`,
 `ralph: Codex CLI from the image (RALPH_CODEX_UPDATE=0): codex-cli <version>`. The plain
-update prints no version line. `diagnoseCodexFailure` names a model refusal on a decoder
+update on an image without `NPM_CONFIG_PREFIX`, `flock` or a `timeout` that takes `-k`
+prints no version line. `diagnoseCodexFailure` names a model refusal on a decoder
 failure (`The '<model>' model is not supported`, `… requires a newer version of Codex`, or
 `model_not_found` in Codex's JSON error envelope) in one `ralph: Codex refused the model …`
 line with the CLI version from that stage's `ralph:` line and the update mode. The refusal
@@ -379,8 +379,9 @@ is final, ending the run, only when updates are off, when the stage's version li
 retried, since the next update may bring a newer CLI.
 A refusal after the plain update is retried too, because no version line reports its
 `exit 0`. `diagnoseCodexFailure` also names exit 78 by its `does not start` line, final
-unless npm exited 0, and a non-zero exit whose stderr holds `Missing optional dependency`,
-final only with `RALPH_CODEX_UPDATE=0` and otherwise retried, naming the volume remedy.
+unless npm exited 0, and a non-zero exit whose stderr holds
+`Missing optional dependency @openai/codex-…`, final only with `RALPH_CODEX_UPDATE=0` and
+otherwise retried, naming the volume remedy.
 
 Flag/environment tuning is resolved once per run by `resolveAgentTuning`
 (`agents/index.ts`) and handed to every stage. Each field takes the first source
@@ -715,7 +716,7 @@ A refusal (the `refuse` helper) prints the `[refused]` line on stderr, appends `
 | `75`          | `refused` (EX_TEMPFAIL, "try again later")                                                                                                                                                                                                                                  |
 | `130` / `143` | `SIGINT` / `SIGTERM`, logged as `run.ended aborted` with `signal`                                                                                                                                                                                                           |
 
-`runLoop` resolves with `no-more-tasks`, `cap`, `failed` or `refused`; it throws on errors, and the signal handlers exit the process. A reader trusts `run.ended.reason` over exit code 1. `failed` keeps the footer's meaning, so a failure that used up its retries in an earlier iteration still ends `cap`, and `statusCounts` and the `stage.completed` records expose it; a final failure ends the run `failed` in its own iteration. With `--detach` the parent exits 0 at once; these codes are the detached child's.
+`runLoop` resolves with `no-more-tasks`, `cap`, `failed` or `refused`; it throws on errors, and the signal handlers exit the process. A reader trusts `run.ended.reason` over exit code 1. `failed` keeps the footer's meaning: when the loop reaches the cap, only the last iteration decides between `failed` and `cap`, so a failure that used up its retries in an earlier iteration does not make the run `failed`, and `statusCounts` and the `stage.completed` records expose it; a final failure ends the run `failed` in its own iteration. With `--detach` the parent exits 0 at once; these codes are the detached child's.
 
 ### Containers
 

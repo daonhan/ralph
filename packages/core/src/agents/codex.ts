@@ -523,6 +523,8 @@ function modelRefusal(
       // Not JSON after all: read the message as it is.
     }
   }
+  // One line: the stop line and the --notify text keep only the first.
+  text = text.replace(/\s+/g, " ").trim();
   const named = REFUSED_MODEL.exec(text);
   if (!named && code !== "model_not_found") return undefined;
   return { model: named?.[1], text, status, code };
@@ -574,9 +576,7 @@ export function diagnoseCodexFailure(
   ]
     .filter(Boolean)
     .join(" ");
-  // One line: the stop line and the --notify text keep only the first.
-  const text = refusal.text.replace(/\s+/g, " ").trim();
-  const said = /[.!?]$/.test(text) ? text : `${text}.`;
+  const said = /[.!?]$/.test(refusal.text) ? refusal.text : `${refusal.text}.`;
   const ran = cli.version ?? "a Codex CLI that did not report its version";
   const mode = updates ? "updates on" : "updates off (RALPH_CODEX_UPDATE=0)";
   return {
