@@ -7,4 +7,6 @@
 - [Cache volume shadows new image](cache-volume-shadows-new-image.md) — new image doesn't reach a non-empty ralph-*-cli volume; failed update runs the stale CLI
 - [Self-heal on a shared volume](shared-volume-self-heal.md) — rm -rf repair in a host-wide volume races other stages; "CLI starts" misses blocked updates
 - [Lock wait vs unbounded hold](lock-wait-vs-unbounded-hold.md) — waiters that time out and proceed need a holder bounded below the wait; else they act on half-written state
+- [No-retry classifier vs mutable actor](no-retry-classifier-mutable-actor.md) — fail-fast rule keyed on error text misfires when a per-attempt update changes the CLI between attempts
+- [Diagnosis replaces raw error](diagnosis-replaces-raw-error.md) — rewriting an error into a diagnosis drops the stderr tail whose only durable copy is that message; append, fence hook throws
 - Check executable verification recipes against actual interfaces and import-time configuration; plausible snippets can fail before testing the feature or exercise a different target than the evidence names.

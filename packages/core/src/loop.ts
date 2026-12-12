@@ -34,6 +34,7 @@ import { renderTemplate } from "./render.js";
 import {
   DEFAULT_BACKOFF_MS,
   DEFAULT_MAX_RETRIES,
+  NoRetryError,
   backoffFor,
   withRetries,
 } from "./retry.js";
@@ -324,6 +325,11 @@ export async function runLoop(opts: LoopOptions): Promise<RunEndReason> {
 
   let completedIterations = 0;
   let sentinelHit = false;
+  // Set when a final stage failure ends the run; --notify reports it as a
+  // failure instead of the iteration cap.
+  let stoppedBy: string | undefined;
+  // Set by the catch, which sends the run's one --notify toast for a throw.
+  let threw = false;
   // Whether the last iteration ended in a stage failure; decides the footer
   // reason (`failed` vs `cap`). Reset at the start of every iteration.
   let runFailed = false;
@@ -604,13 +610,19 @@ export async function runLoop(opts: LoopOptions): Promise<RunEndReason> {
           );
         } catch (err) {
           if (err === retryLogError) throw err;
-          const failureMarker = `[failure] iteration ${i} stage ${stage.name} failed after ${maxRetries} retries: ${(err as Error).message}`;
+          // A failure the adapter marked final ends the run here: every later
+          // stage and iteration would meet it again.
+          const stops = err instanceof NoRetryError;
+          const how = stops
+            ? `and stops the run after ${attemptErrors.length} retries`
+            : `after ${maxRetries} retries`;
+          const failureMarker = `[failure] iteration ${i} stage ${stage.name} failed ${how}: ${(err as Error).message}`;
           try {
             appendFileSync(stageLog, failureMarker + "\n");
           } catch {
             // log file may be unwritable; stderr still carries the failure.
           }
-          const msg = `${red(SYM.cross)} ${bold("iteration " + i + " stage " + stage.name + " failed")} after ${maxRetries} retries: ${(err as Error).message}`;
+          const msg = `${red(SYM.cross)} ${bold("iteration " + i + " stage " + stage.name + " failed")} ${how}: ${(err as Error).message}`;
           process.stderr.write(msg + "\n");
           recordEntry({
             iteration: i,
@@ -626,6 +638,14 @@ export async function runLoop(opts: LoopOptions): Promise<RunEndReason> {
           });
           current = undefined;
           runFailed = true;
+          if (stops) {
+            completedIterations = i;
+            // Set only once the run end is written: if endRun throws, the
+            // catch below sends the one error notification.
+            const ended = endRun(history, "failed");
+            stoppedBy = `iteration ${i} stage ${stage.name} failed and stops the run: ${(err as Error).message.split("\n")[0]}`;
+            return ended;
+          }
           break;
         }
 
@@ -681,6 +701,7 @@ export async function runLoop(opts: LoopOptions): Promise<RunEndReason> {
     } catch {
       // The log may be what failed; the thrown error still exits non-zero.
     }
+    threw = true;
     if (notify) notifyError((err as Error).message);
     throw err;
   } finally {
@@ -689,7 +710,13 @@ export async function runLoop(opts: LoopOptions): Promise<RunEndReason> {
     clearInterval(heartbeat);
     runLog.close();
     releaseOnce();
-    if (notify && (sentinelHit || completedIterations === iterations)) {
+    if (notify && stoppedBy !== undefined) {
+      notifyError(stoppedBy);
+    } else if (
+      notify &&
+      !threw &&
+      (sentinelHit || completedIterations === iterations)
+    ) {
       notifyComplete(completedIterations, sentinelHit);
     }
   }

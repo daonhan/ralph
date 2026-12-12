@@ -340,7 +340,10 @@ do not branch the loop or renderer by provider. `RALPH_<AGENT>_MODEL` and
 name, and `SHARED_EFFORT_LEVELS` — what the agent-agnostic `RALPH_EFFORT` accepts — is the
 intersection of every registered adapter's `effortLevels`, so a narrow new list narrows it.
 `runLoop` remains provider-neutral and continues to gate only on the first stage's returned
-completion text.
+completion text. An adapter may also implement the optional `diagnoseFailure` to name the
+cause of a decoder failure or non-zero exit in one line and mark it `final`. The runner puts
+that line before the raw error and rejects a final failure with a `NoRetryError`, which is
+not retried and ends the run, so `runLoop` still never branches on the provider.
 
 ## Adding a pipeline stage
 

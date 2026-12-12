@@ -87,6 +87,26 @@ export interface AgentStreamDecoder {
   finish(): string;
 }
 
+/** A failed stage attempt, as the runner hands it to the adapter. */
+export type AgentFailure = {
+  /** `decoder`: a failure the decoder read on stdout; `exit`: docker exited non-zero. */
+  source: "decoder" | "exit";
+  /** docker's exit code; null for a decoder failure or a client killed by a signal. */
+  exitCode: number | null;
+  /** The runner's own error message for this failure. */
+  message: string;
+  /** The container's last stderr lines, oldest first. */
+  stderrTail: readonly string[];
+};
+
+/** What an adapter knows about a failure the runner reported. */
+export type AgentDiagnosis = {
+  /** One line naming the cause; the runner puts it before the raw message. */
+  message: string;
+  /** True when every later attempt of this run would fail the same way. */
+  final: boolean;
+};
+
 export interface AgentAdapter {
   readonly name: AgentName;
   readonly containerEnv: Readonly<Record<string, string>>;
@@ -103,4 +123,9 @@ export interface AgentAdapter {
   volumeMounts(): SandboxVolume[];
   buildCommand(context: AgentCommandContext): string[];
   createDecoder(): AgentStreamDecoder;
+  /**
+   * Name the cause of a failed attempt, and say whether a retry could change
+   * it. Undefined leaves the runner's message and the retry as they are.
+   */
+  diagnoseFailure?(failure: AgentFailure): AgentDiagnosis | undefined;
 }

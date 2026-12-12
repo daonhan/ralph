@@ -35,6 +35,7 @@ import {
   buildCodexArgs,
   codexSetupScript,
   DEFAULT_CODEX_MODEL,
+  diagnoseCodexFailure,
   DEFAULT_CODEX_REASONING_EFFORT,
   resolveCodexModel,
 } from "../agents/codex.js";
@@ -726,11 +727,14 @@ describe("Codex adapter", () => {
     'if ! { : 9>>"$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"; } 2>/dev/null; then ' +
     'echo "ralph: could not open the Codex CLI update lock file $NPM_CONFIG_PREFIX/.ralph-codex-update.lock in volume ralph-codex-cli; this stage runs codex update without the lock, check or repair" >&2; ' +
     "codex update 1>&2 || true; " +
+    "if v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
+    'echo "ralph: Codex CLI in volume ralph-codex-cli: $v (codex update ran without the lock)" >&2; ' +
+    "fi; " +
     "else " +
     "{ if flock -w 600 9; then " +
     'rm -rf "$NPM_CONFIG_PREFIX"/lib/node_modules/@openai/.codex-*; ' +
     "prev=$(timeout -k 5 10 codex --version 2>/dev/null) || prev=; prev=${prev#codex-cli }; " +
-    'if [ -n "$prev" ]; then timeout -k 10 240 codex update 1>&2 || true; fi; ' +
+    'upd="not run"; if [ -n "$prev" ]; then timeout -k 10 240 codex update 1>&2; upd="exit $?"; fi; ' +
     "if ! v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
     'case "$prev" in [0-9]*) want=$prev ;; *) want=latest ;; esac; ' +
     'rm -rf "$NPM_CONFIG_PREFIX/lib/node_modules/@openai/codex" "$NPM_CONFIG_PREFIX/bin/codex"; ' +
@@ -747,9 +751,14 @@ describe("Codex adapter", () => {
     "else " +
     'echo "ralph: repaired the Codex CLI in volume ralph-codex-cli: $v" >&2; ' +
     "fi; " +
+    "else " +
+    'echo "ralph: Codex CLI in volume ralph-codex-cli: $v (codex update $upd)" >&2; ' +
     "fi; " +
     "else " +
     'echo "ralph: could not take the Codex CLI update lock in volume ralph-codex-cli within 600 s; this stage skips the update" >&2; ' +
+    "if v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
+    'echo "ralph: Codex CLI in volume ralph-codex-cli: $v (codex update skipped: the lock stayed busy)" >&2; ' +
+    "fi; " +
     "fi; " +
     '} 9>>"$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"; ' +
     "fi; " +
@@ -960,6 +969,16 @@ describe("Codex adapter", () => {
       expect(args[2]).not.toContain("npm install");
       expect(args[2]).not.toContain("flock");
       expect(args[2]).toContain('mkdir -p "$CODEX_HOME"');
+      expect(args[2]).toBe(
+        'mkdir -p "$CODEX_HOME"; ' +
+          "if v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
+          'echo "ralph: Codex CLI from the image (RALPH_CODEX_UPDATE=0): $v" >&2; ' +
+          "fi; " +
+          "for f in auth.json config.toml AGENTS.md; do " +
+          'if [ -f "/mnt/codex-creds/$f" ]; then cp "/mnt/codex-creds/$f" "$CODEX_HOME/"; fi; ' +
+          "done; " +
+          'exec "$0" "$@"'
+      );
       expect(getAgentAdapter("codex").volumeMounts()).toEqual([]);
     });
   });
@@ -1238,6 +1257,9 @@ describe.skipIf(process.platform !== "linux")(
       expect(run.calls).toEqual(["update", "exec"]);
       expect(run.npm).toEqual([]);
       expect(run.state).toBe("0.177.3");
+      expect(run.lastError).toBe(
+        "ralph: Codex CLI in volume ralph-codex-cli: codex-cli 0.177.3 (codex update exit 0)"
+      );
     });
 
     it("keeps a working CLI when the update fails", () => {
@@ -1247,6 +1269,9 @@ describe.skipIf(process.platform !== "linux")(
       expect(run.calls).toEqual(["update", "exec"]);
       expect(run.npm).toEqual([]);
       expect(run.state).toBe("0.156.1");
+      expect(run.lastError).toBe(
+        "ralph: Codex CLI in volume ralph-codex-cli: codex-cli 0.156.1 (codex update exit 1)"
+      );
     });
 
     it("clears a killed install's leftover so the update runs", () => {
@@ -1261,6 +1286,9 @@ describe.skipIf(process.platform !== "linux")(
       expect(run.npm).toEqual([]);
       expect(run.state).toBe("0.177.3");
       expect(run.leftover).toBe(false);
+      expect(run.lastError).toBe(
+        "ralph: Codex CLI in volume ralph-codex-cli: codex-cli 0.177.3 (codex update exit 0)"
+      );
     });
 
     it("reinstalls the latest CLI over a launcher that throws", () => {
@@ -1385,9 +1413,10 @@ describe.skipIf(process.platform !== "linux")(
       expect(run.npm).toEqual([]);
       expect(run.state).toBe("0.156.1");
       expect(run.leftover).toBe(true);
-      expect(run.lastError).toBe(
-        "ralph: could not take the Codex CLI update lock in volume ralph-codex-cli within 600 s; this stage skips the update"
-      );
+      expect(run.errors.slice(-2)).toEqual([
+        "ralph: could not take the Codex CLI update lock in volume ralph-codex-cli within 600 s; this stage skips the update",
+        "ralph: Codex CLI in volume ralph-codex-cli: codex-cli 0.156.1 (codex update skipped: the lock stayed busy)",
+      ]);
     });
 
     it("names the lock file and runs the plain update when it cannot open it", () => {
@@ -1404,6 +1433,7 @@ describe.skipIf(process.platform !== "linux")(
       expect(run.errors).toEqual([
         `ralph: could not open the Codex CLI update lock file ${run.lock} in volume ralph-codex-cli; this stage runs codex update without the lock, check or repair`,
         "codex update report",
+        "ralph: Codex CLI in volume ralph-codex-cli: codex-cli 0.177.3 (codex update ran without the lock)",
       ]);
     });
 
@@ -1448,6 +1478,25 @@ describe.skipIf(process.platform !== "linux")(
       expect(run.state).toBe("0.177.3");
     });
 
+    it("names the image's CLI when updates are off", () => {
+      const original = process.env.RALPH_CODEX_UPDATE;
+      process.env.RALPH_CODEX_UPDATE = "0";
+      try {
+        const run = runSetup({ state: "0.156.1", update: "0.177.3" });
+        expect(run.status).toBe(0);
+        expect(run.stdout).toBe(exec);
+        expect(run.calls).toEqual(["exec"]);
+        expect(run.npm).toEqual([]);
+        expect(run.state).toBe("0.156.1");
+        expect(run.errors).toEqual([
+          "ralph: Codex CLI from the image (RALPH_CODEX_UPDATE=0): codex-cli 0.156.1",
+        ]);
+      } finally {
+        if (original === undefined) delete process.env.RALPH_CODEX_UPDATE;
+        else process.env.RALPH_CODEX_UPDATE = original;
+      }
+    });
+
     it("runs the plain update on an image whose timeout rejects -k", () => {
       const run = runSetup({
         state: "0.156.1",
@@ -1462,3 +1511,267 @@ describe.skipIf(process.platform !== "linux")(
     });
   }
 );
+
+// Fixtures are the captures from 2026-12-12: the incident's envelope (no
+// `type` fields), a 0.156.1 envelope (with them), a 0.177.3 bare message and
+// the older "requires a newer version" form.
+describe("Codex failure diagnosis", () => {
+  const original = process.env.RALPH_CODEX_UPDATE;
+  afterEach(() => {
+    if (original === undefined) delete process.env.RALPH_CODEX_UPDATE;
+    else process.env.RALPH_CODEX_UPDATE = original;
+  });
+  const updatesOn = () => {
+    delete process.env.RALPH_CODEX_UPDATE;
+  };
+  const updatesOff = () => {
+    process.env.RALPH_CODEX_UPDATE = "0";
+  };
+
+  const refused =
+    "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.";
+  const incident = JSON.stringify({
+    status: 400,
+    error: {
+      message: refused,
+      code: "model_not_found",
+      subreason: "model_not_in_accessible_catalog",
+    },
+  });
+  const typed = JSON.stringify({
+    type: "error",
+    status: 400,
+    error: {
+      type: "invalid_request_error",
+      message: refused,
+      code: "model_not_found",
+      subreason: "model_not_in_accessible_catalog",
+    },
+  });
+  const bare =
+    "The 'gpt-0-ralph-probe' model is not supported when using Codex with a ChatGPT account.";
+  const newer = "The 'gpt-6-astra' model requires a newer version of Codex";
+  const stdin = "Reading additional input from stdin...";
+  const volume = (update: string) =>
+    `ralph: Codex CLI in volume ralph-codex-cli: codex-cli 0.177.3 (codex update ${update})`;
+  const image =
+    "ralph: Codex CLI from the image (RALPH_CODEX_UPDATE=0): codex-cli 0.156.1";
+  const repaired =
+    "ralph: repaired the Codex CLI in volume ralph-codex-cli: codex-cli 0.177.3";
+  const rolledBack =
+    "ralph: codex update left the Codex CLI in volume ralph-codex-cli unable to start; rolled back to codex-cli 0.156.1";
+  const unrepairable = (why: string, when: string) =>
+    `ralph: the Codex CLI in volume ralph-codex-cli does not start after npm install -g @openai/codex@latest (${why}); rerun ${when}, or remove the volume when no Ralph run uses it: docker volume rm ralph-codex-cli`;
+  const launcher = [
+    "file:///home/agent/.npm-global/lib/node_modules/@openai/codex/bin/codex.js:108",
+    "Error: Missing optional dependency @openai/codex-linux-x64. Reinstall Codex: npm install -g @openai/codex@latest",
+    "Node.js v22.23.3",
+  ];
+  const hint = "the CLI may predate this model, or the account cannot use it.";
+  const decoder = (message: string, stderrTail: string[]) =>
+    diagnoseCodexFailure({
+      source: "decoder",
+      exitCode: null,
+      message,
+      stderrTail,
+    });
+  const exit = (exitCode: number | null, stderrTail: string[]) =>
+    diagnoseCodexFailure({
+      source: "exit",
+      exitCode,
+      message: `docker run exited with ${exitCode}\n${stderrTail.join("\n")}`,
+      stderrTail,
+    });
+
+  it("is the Codex adapter's diagnosis, and Claude has none", () => {
+    expect(typeof diagnoseCodexFailure).toBe("function");
+    expect(getAgentAdapter("codex").diagnoseFailure).toBe(diagnoseCodexFailure);
+    expect(getAgentAdapter("claude").diagnoseFailure).toBeUndefined();
+  });
+
+  it("stops on the incident's model refusal when updates are off", () => {
+    updatesOff();
+    expect(decoder(incident, [image, stdin])).toEqual({
+      message: `ralph: Codex refused the model gpt-6.2-sol (HTTP 400 model_not_found): ${refused} This stage ran codex-cli 0.156.1 with updates off (RALPH_CODEX_UPDATE=0); ${hint}`,
+      final: true,
+    });
+  });
+
+  it("reads an envelope with type fields the same way", () => {
+    updatesOff();
+    expect(decoder(typed, [image, stdin])).toEqual(
+      decoder(incident, [image, stdin])
+    );
+  });
+
+  it("stops on a bare refusal after an update that exited 0", () => {
+    updatesOn();
+    expect(decoder(bare, [volume("exit 0"), stdin])).toEqual({
+      message: `ralph: Codex refused the model gpt-0-ralph-probe: ${bare} This stage ran codex-cli 0.177.3 with updates on, codex update exit 0; ${hint}`,
+      final: true,
+    });
+  });
+
+  it("retries a refusal after an update that failed", () => {
+    updatesOn();
+    expect(decoder(newer, [volume("exit 1"), stdin])).toEqual({
+      message: `ralph: Codex refused the model gpt-6-astra: ${newer}. This stage ran codex-cli 0.177.3 with updates on, codex update exit 1; ${hint}`,
+      final: false,
+    });
+  });
+
+  it("retries a refusal when the update was cut, not run, skipped or unlocked", () => {
+    updatesOn();
+    for (const update of [
+      "exit 124",
+      "not run",
+      "skipped: the lock stayed busy",
+      "ran without the lock",
+    ]) {
+      expect(decoder(incident, [volume(update)])?.final).toBe(false);
+    }
+  });
+
+  it("stops after a repair from npm's latest", () => {
+    updatesOn();
+    expect(decoder(incident, [repaired])).toEqual({
+      message: `ralph: Codex refused the model gpt-6.2-sol (HTTP 400 model_not_found): ${refused} This stage ran codex-cli 0.177.3 with updates on, repaired from npm's latest; ${hint}`,
+      final: true,
+    });
+  });
+
+  it("retries after a rollback", () => {
+    updatesOn();
+    expect(decoder(incident, [rolledBack])).toEqual({
+      message: `ralph: Codex refused the model gpt-6.2-sol (HTTP 400 model_not_found): ${refused} This stage ran codex-cli 0.156.1 with updates on, rolled back after codex update; ${hint}`,
+      final: false,
+    });
+  });
+
+  it("names the last reported CLI", () => {
+    updatesOn();
+    expect(
+      decoder(incident, [repaired, "npm report", volume("exit 1")])
+    ).toMatchObject({ final: false });
+    expect(
+      decoder(incident, [volume("exit 1"), "npm report", repaired])
+    ).toMatchObject({ final: true });
+  });
+
+  it("says when the stage did not report its version", () => {
+    updatesOn();
+    expect(decoder(incident, [stdin])).toEqual({
+      message: `ralph: Codex refused the model gpt-6.2-sol (HTTP 400 model_not_found): ${refused} This stage ran a Codex CLI that did not report its version with updates on; ${hint}`,
+      final: false,
+    });
+    updatesOff();
+    expect(decoder(incident, [stdin])).toMatchObject({ final: true });
+  });
+
+  it("names a model_not_found envelope whose message names no model", () => {
+    updatesOff();
+    const unnamed = JSON.stringify({
+      status: 400,
+      error: { message: "Model unavailable", code: "model_not_found" },
+    });
+    expect(decoder(unnamed, [image])).toEqual({
+      message: `ralph: Codex refused the model (HTTP 400 model_not_found): Model unavailable. This stage ran codex-cli 0.156.1 with updates off (RALPH_CODEX_UPDATE=0); ${hint}`,
+      final: true,
+    });
+  });
+
+  it("keeps a refusal that holds a line break on one line", () => {
+    updatesOff();
+    const wrapped =
+      "The 'gpt-0-ralph-probe' model is not supported\nwhen using Codex with a ChatGPT account.";
+    expect(decoder(wrapped, [image])).toEqual({
+      message: `ralph: Codex refused the model gpt-0-ralph-probe: ${bare} This stage ran codex-cli 0.156.1 with updates off (RALPH_CODEX_UPDATE=0); ${hint}`,
+      final: true,
+    });
+  });
+
+  it("names a refusal that breaks the line between the model and its verb", () => {
+    updatesOff();
+    const wrapped =
+      "The 'gpt-0-ralph-probe' model\nis not supported when using Codex with a ChatGPT account.";
+    expect(decoder(wrapped, [image])).toEqual({
+      message: `ralph: Codex refused the model gpt-0-ralph-probe: ${bare} This stage ran codex-cli 0.156.1 with updates off (RALPH_CODEX_UPDATE=0); ${hint}`,
+      final: true,
+    });
+  });
+
+  it("leaves other decoder failures alone", () => {
+    updatesOff();
+    expect(decoder("codex turn failed", [image])).toBeUndefined();
+    expect(decoder("{not json", [image])).toBeUndefined();
+    expect(
+      decoder(
+        JSON.stringify({
+          status: 400,
+          error: {
+            message: "Input too long.",
+            code: "context_length_exceeded",
+          },
+        }),
+        [image]
+      )
+    ).toBeUndefined();
+  });
+
+  it("stops on exit 78 when the registry is down or the reinstall is cut", () => {
+    updatesOn();
+    for (const [why, when] of [
+      ["npm exit 1", "once the npm registry answers"],
+      ["npm install -g ran past 240 s", "once the npm registry answers"],
+    ]) {
+      const line = unrepairable(why, when);
+      expect(exit(78, ["npm report", line])).toEqual({
+        message: line,
+        final: true,
+      });
+    }
+  });
+
+  it("retries exit 78 while a release is still publishing", () => {
+    updatesOn();
+    const line = unrepairable(
+      "npm exit 0: the release may still be publishing its platform package",
+      "in a few minutes"
+    );
+    expect(exit(78, [line])).toEqual({ message: line, final: false });
+  });
+
+  it("leaves an exit 78 without the setup script's line alone", () => {
+    updatesOn();
+    expect(exit(78, ["codex: exit 78"])).toBeUndefined();
+    expect(
+      exit(1, [unrepairable("npm exit 1", "once the npm registry answers")])
+    ).toBeUndefined();
+  });
+
+  it("stops when the image's CLI does not start with updates off", () => {
+    updatesOff();
+    expect(exit(1, [image, ...launcher])).toEqual({
+      message:
+        "ralph: the image's Codex CLI does not start (Missing optional dependency @openai/codex-linux-x64) and RALPH_CODEX_UPDATE=0 runs it without a repair; pull a current sandbox image or rebuild a custom one",
+      final: true,
+    });
+  });
+
+  it("names a volume CLI that does not start and retries it", () => {
+    updatesOn();
+    expect(
+      exit(1, [volume("skipped: the lock stayed busy"), ...launcher])
+    ).toEqual({
+      message:
+        "ralph: the Codex CLI in volume ralph-codex-cli does not start (Missing optional dependency @openai/codex-linux-x64); a retry may repair it, and if it does not, remove the volume when no Ralph run uses it: docker volume rm ralph-codex-cli",
+      final: false,
+    });
+  });
+
+  it("leaves other exits alone", () => {
+    updatesOn();
+    expect(exit(1, ["docker: Error response from daemon"])).toBeUndefined();
+    expect(exit(null, launcher.slice(0, 1))).toBeUndefined();
+  });
+});

@@ -30,6 +30,7 @@ vi.mock("node:child_process", async () => {
 });
 
 import { createCodexDecoder } from "../agents/codex.js";
+import { NoRetryError } from "../retry.js";
 import { runStage, streamDocker } from "../runner.js";
 
 const spawnMock = childProcessMocks.spawn;
@@ -407,5 +408,151 @@ describe("streamDocker", () => {
     writeJson(child, { type: "error", message: "auth missing" });
 
     await expect(run).rejects.toThrow("auth missing");
+  });
+  // The adapter's diagnosis is the first line; the runner's own message, with
+  // the stderr tail, stays after it.
+  describe("with a failure diagnosis", () => {
+    const tick = () => new Promise((resolve) => setImmediate(resolve));
+    const version =
+      "ralph: Codex CLI from the image (RALPH_CODEX_UPDATE=0): codex-cli 0.156.1";
+
+    it("hands a decoder failure and the stderr so far to the diagnosis", async () => {
+      const diagnoseFailure = vi.fn(() => ({
+        message: "ralph: named cause",
+        final: true,
+      }));
+      const run = streamDocker(
+        [],
+        join(root, "named.ndjson"),
+        createCodexDecoder(),
+        {
+          diagnoseFailure,
+        }
+      );
+      child.stderr.write(`${version}\n`);
+      await tick();
+      writeJson(child, { type: "error", message: "model refused" });
+
+      const error = await run.catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(NoRetryError);
+      expect((error as Error).message).toBe(
+        "ralph: named cause\nmodel refused"
+      );
+      expect(diagnoseFailure).toHaveBeenCalledWith({
+        source: "decoder",
+        exitCode: null,
+        message: "model refused",
+        stderrTail: [version],
+      });
+      expect(child.kill).toHaveBeenCalledTimes(1);
+    });
+
+    it("names an exit but keeps it retryable when the diagnosis is not final", async () => {
+      const diagnoseFailure = vi.fn(() => ({
+        message: "ralph: named cause",
+        final: false,
+      }));
+      const run = streamDocker(
+        [],
+        join(root, "exit.ndjson"),
+        createCodexDecoder(),
+        {
+          diagnoseFailure,
+        }
+      );
+      child.stderr.write("ralph: setup line\n");
+      await tick();
+      child.emit("close", 78);
+
+      const error = await run.catch((err: unknown) => err);
+      expect(error).not.toBeInstanceOf(NoRetryError);
+      expect((error as Error).message).toBe(
+        "ralph: named cause\ndocker run exited with 78\nralph: setup line"
+      );
+      expect(diagnoseFailure).toHaveBeenCalledWith({
+        source: "exit",
+        exitCode: 78,
+        message: "docker run exited with 78\nralph: setup line",
+        stderrTail: ["ralph: setup line"],
+      });
+    });
+
+    it("gives runStage the selected adapter's diagnosis", async () => {
+      const saved = {
+        home: process.env.HOME,
+        isolate: process.env.RALPH_ISOLATE_NODE_MODULES,
+        socket: process.env.RALPH_DOCKER_SOCK,
+        update: process.env.RALPH_CODEX_UPDATE,
+      };
+      process.env.HOME = join(root, "codex-home");
+      process.env.RALPH_ISOLATE_NODE_MODULES = "0";
+      process.env.RALPH_DOCKER_SOCK = "0";
+      process.env.RALPH_CODEX_UPDATE = "0";
+      try {
+        const run = runStage(
+          { name: "implementer", template: "afk.md" },
+          "prompt",
+          root,
+          1,
+          undefined,
+          join(root, "codex.ndjson"),
+          { agent: "codex" }
+        );
+        child.stderr.write(`${version}\n`);
+        await tick();
+        writeJson(child, {
+          type: "error",
+          message: JSON.stringify({
+            status: 400,
+            error: {
+              message:
+                "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.",
+              code: "model_not_found",
+            },
+          }),
+        });
+
+        const error = await run.catch((err: unknown) => err);
+        expect(error).toBeInstanceOf(NoRetryError);
+        expect((error as Error).message).toMatch(
+          /^ralph: Codex refused the model gpt-6\.2-sol \(HTTP 400 model_not_found\): .* This stage ran codex-cli 0\.156\.1 with updates off \(RALPH_CODEX_UPDATE=0\);/
+        );
+      } finally {
+        for (const [key, value] of [
+          ["HOME", saved.home],
+          ["RALPH_ISOLATE_NODE_MODULES", saved.isolate],
+          ["RALPH_DOCKER_SOCK", saved.socket],
+          ["RALPH_CODEX_UPDATE", saved.update],
+        ] as const) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    });
+
+    it("keeps today's error when the diagnosis names nothing or throws", async () => {
+      for (const diagnoseFailure of [
+        () => undefined,
+        () => {
+          throw new Error("adapter bug");
+        },
+      ]) {
+        child = fakeChild();
+        spawnMock.mockReturnValue(child as never);
+        const run = streamDocker(
+          [],
+          join(root, "plain.ndjson"),
+          createCodexDecoder(),
+          {
+            diagnoseFailure,
+          }
+        );
+        writeJson(child, { type: "error", message: "auth missing" });
+
+        const error = await run.catch((err: unknown) => err);
+        expect(error).not.toBeInstanceOf(NoRetryError);
+        expect((error as Error).message).toBe("auth missing");
+      }
+    });
   });
 });

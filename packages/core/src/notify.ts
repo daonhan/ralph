@@ -6,7 +6,8 @@ export type NotifySpawnedChild = Pick<ChildProcess, "on" | "unref">;
 
 export type NotifySpawner = (
   command: string,
-  args: readonly string[]
+  args: readonly string[],
+  extraEnv?: Record<string, string>
 ) => NotifySpawnedChild;
 
 export type NotifyOptions = {
@@ -23,10 +24,12 @@ export type NotifyOptions = {
 
 function defaultSpawner(
   command: string,
-  args: readonly string[]
+  args: readonly string[],
+  extraEnv?: Record<string, string>
 ): NotifySpawnedChild {
   return spawn(command, args as string[], {
     detached: true,
+    env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
     stdio: "ignore",
     windowsHide: true,
   });
@@ -39,10 +42,11 @@ function defaultSpawner(
 function fireAndForget(
   spawner: NotifySpawner,
   cmd: string,
-  args: string[]
+  args: string[],
+  extraEnv?: Record<string, string>
 ): boolean {
   try {
-    const child = spawner(cmd, args);
+    const child = spawner(cmd, args, extraEnv);
     child.on("error", () => {
       // Async ENOENT (Linux): swallow. The whole point is fire-and-forget.
     });
@@ -57,10 +61,11 @@ function escDoubleQuote(s: string): string {
   return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
-function escPsString(s: string): string {
-  // PowerShell single-quoted literal: ' is escaped by doubling.
-  return s.replace(/'/g, "''");
-}
+const WINDOWS_TOAST_SCRIPT =
+  "if (Get-Module -ListAvailable -Name BurntToast) { " +
+  "Import-Module BurntToast; " +
+  "New-BurntToastNotification -Text $env:RALPH_NOTIFY_TITLE,$env:RALPH_NOTIFY_BODY " +
+  "} else { exit 1 }";
 
 function windowsToast(
   spawner: NotifySpawner,
@@ -70,17 +75,12 @@ function windowsToast(
   // Try BurntToast first; fall back to msg.exe. Both fire-and-forget; if the
   // module is missing, the powershell child exits non-zero — we don't observe
   // it, the caller has already gotten the bell.
-  const psScript =
-    `if (Get-Module -ListAvailable -Name BurntToast) { ` +
-    `Import-Module BurntToast; ` +
-    `New-BurntToastNotification -Text '${escPsString(title)}','${escPsString(body)}' ` +
-    `} else { exit 1 }`;
-  const ok = fireAndForget(spawner, "powershell", [
-    "-NoProfile",
-    "-NonInteractive",
-    "-Command",
-    psScript,
-  ]);
+  const ok = fireAndForget(
+    spawner,
+    "powershell",
+    ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_TOAST_SCRIPT],
+    { RALPH_NOTIFY_TITLE: title, RALPH_NOTIFY_BODY: body }
+  );
   if (!ok) return false;
   // Always also try msg.exe as a secondary path (cheap, mostly a no-op when
   // BurntToast wins). msg.exe is not on every Windows SKU (Home edition lacks
@@ -123,8 +123,8 @@ function linuxNotifySend(
  * never blocks on toast delivery, never crashes on a missing utility.
  *
  * Bell (\x07) is written to stderr on every call regardless of OS path.
- * Apostrophes / quotes in `title` / `body` are escaped per-platform so a
- * `'` in the message doesn't break the shell wrapping.
+ * The PowerShell child reads the title and body from its environment.
+ * AppleScript uses escaped strings. Other utilities take direct arguments.
  */
 export function notify(opts: NotifyOptions): void {
   const platform = opts.platform ?? process.platform;

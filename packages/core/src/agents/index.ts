@@ -7,6 +7,8 @@ export type {
   AgentCommandContext,
   AgentConfigSnapshot,
   AgentDecodeResult,
+  AgentDiagnosis,
+  AgentFailure,
   AgentMount,
   AgentName,
   AgentRenderEvent,

@@ -10,6 +10,7 @@ import {
 type SpawnCall = {
   command: string;
   args: readonly string[];
+  extraEnv?: Record<string, string>;
   child: FakeChild;
 };
 
@@ -19,9 +20,9 @@ class FakeChild extends EventEmitter {
 
 function makeSpawner(): { spawner: NotifySpawner; calls: SpawnCall[] } {
   const calls: SpawnCall[] = [];
-  const spawner: NotifySpawner = (command, args) => {
+  const spawner: NotifySpawner = (command, args, extraEnv) => {
     const child = new FakeChild();
-    calls.push({ command, args, child });
+    calls.push({ command, args, extraEnv, child });
     return child as unknown as NotifySpawnedChild;
   };
   return { spawner, calls };
@@ -158,10 +159,43 @@ describe("notify", () => {
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      expect.stringContaining("BurntToast"),
+      expect.stringContaining(
+        "New-BurntToastNotification -Text $env:RALPH_NOTIFY_TITLE,$env:RALPH_NOTIFY_BODY"
+      ),
     ]);
+    expect(calls[0].args[3]).toContain("exit 1");
+    expect(calls[0].extraEnv).toEqual({
+      RALPH_NOTIFY_TITLE: "Ralph complete",
+      RALPH_NOTIFY_BODY: "done",
+    });
     expect(calls[1].command).toBe("msg.exe");
     expect(calls[1].args).toEqual(["*", "Ralph complete: done"]);
+    expect(calls[1].extraEnv).toBeUndefined();
+  });
+
+  it("win32: keeps the title and body out of the PowerShell command", () => {
+    const { spawner, calls } = makeSpawner();
+    const { stderr } = makeStderr();
+    const title = "Ralph failed";
+    const body = "detail ' \u2018 \u2019 \u201A \u201B; more text";
+    const options = {
+      level: "error",
+      platform: "win32",
+      spawner,
+      stderr,
+    } as const;
+    notify({ ...options, title: "Other title", body: "Other body" });
+    notify({ ...options, title, body });
+
+    const [first, , second] = calls;
+    expect(second.command).toBe("powershell");
+    expect(second.args).toEqual(first.args);
+    expect(second.args[3]).not.toContain(title);
+    expect(second.args[3]).not.toContain(body);
+    expect(second.extraEnv).toEqual({
+      RALPH_NOTIFY_TITLE: title,
+      RALPH_NOTIFY_BODY: body,
+    });
   });
 
   it("missing utility (spawner throws ENOENT): bell still fires, no crash", () => {

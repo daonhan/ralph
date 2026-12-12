@@ -4,11 +4,17 @@ export type WithRetriesOptions = {
   /** Wait between attempts. backoffMs[i] is the wait before attempt i+1.
    *  When attempts exceed array length, the last value is reused. */
   backoffMs: readonly number[];
-  /** Fires after each failed attempt, before the wait. */
+  /** Fires after each failed attempt that will be retried, before the wait. */
   onAttempt?: (attempt: number, err: unknown) => void;
   /** Injected for tests so no real wall-clock waits occur. */
   sleep?: (ms: number) => Promise<void>;
 };
+
+/**
+ * A failure every later attempt would repeat. `withRetries` rethrows it at
+ * once, with no `onAttempt` call and no backoff, and the loop ends the run.
+ */
+export class NoRetryError extends Error {}
 
 export const DEFAULT_BACKOFF_MS: readonly number[] = [5_000, 30_000, 120_000];
 export const DEFAULT_MAX_RETRIES = 3;
@@ -28,7 +34,7 @@ export async function withRetries<T>(
       return await fn();
     } catch (err) {
       lastErr = err;
-      if (attempt === opts.max) break;
+      if (attempt === opts.max || err instanceof NoRetryError) break;
       opts.onAttempt?.(attempt + 1, err);
       const backoff =
         opts.backoffMs[attempt] ??

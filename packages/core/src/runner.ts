@@ -18,12 +18,15 @@ import {
   validateAgentTuning,
   type AgentAdapter,
   type AgentConfigSnapshot,
+  type AgentDiagnosis,
+  type AgentFailure,
   type AgentName,
   type AgentStreamDecoder,
   type AgentTuning,
   type StageMeta,
 } from "./agents/index.js";
 import { resolveHostHome } from "./agents/shared.js";
+import { NoRetryError } from "./retry.js";
 import {
   CONTAINER_WORKSPACE,
   missingVolumes,
@@ -57,6 +60,11 @@ export type RunStageOptions = {
   tuning?: AgentTuning;
   /** Provider config resolved for this attempt; direct callers may omit it. */
   configSnapshot?: AgentConfigSnapshot;
+};
+
+export type StreamOptions = RunStageOptions & {
+  /** The adapter's diagnosis of a failed attempt; runStage passes it. */
+  diagnoseFailure?: (failure: AgentFailure) => AgentDiagnosis | undefined;
 };
 
 export type StageContainer = {
@@ -770,7 +778,10 @@ export async function runStage(
       })
     );
 
-    return await streamDocker(args, logPath, adapter.createDecoder(), options);
+    return await streamDocker(args, logPath, adapter.createDecoder(), {
+      ...options,
+      diagnoseFailure: (failure) => adapter.diagnoseFailure?.(failure),
+    });
   } finally {
     rmSync(promptHostPath, { force: true });
     if (spillHostDir) rmSync(spillHostDir, { recursive: true, force: true });
@@ -781,7 +792,7 @@ export function streamDocker(
   args: string[],
   logPath: string,
   decoder: AgentStreamDecoder,
-  options: RunStageOptions = {}
+  options: StreamOptions = {}
 ): Promise<{ text: string; meta: StageMeta }> {
   if (options.signal?.aborted) {
     return Promise.reject(abortError());
@@ -834,6 +845,30 @@ export function streamDocker(
     const rejectOnce = (err: unknown): void => finish(() => reject(err));
     const resolveOnce = (text: string): void =>
       finish(() => resolve({ text, meta }));
+    // The adapter may name the cause and mark it final. The raw message stays
+    // after its line: it holds the only copy of the stderr tail the history
+    // keeps. A throw from the adapter would escape this stream's listener and
+    // end the process with no run.ended, so it counts as no diagnosis.
+    const failure = (
+      source: AgentFailure["source"],
+      exitCode: number | null,
+      message: string
+    ): Error => {
+      let diagnosis: AgentDiagnosis | undefined;
+      try {
+        diagnosis = options.diagnoseFailure?.({
+          source,
+          exitCode,
+          message,
+          stderrTail: [...stderrTail],
+        });
+      } catch {
+        diagnosis = undefined;
+      }
+      if (!diagnosis) return new Error(message);
+      const named = `${diagnosis.message}\n${message}`;
+      return diagnosis.final ? new NoRetryError(named) : new Error(named);
+    };
 
     // Kill the docker client, and remove the container it leaves running.
     const abandon = (): void => {
@@ -873,7 +908,7 @@ export function streamDocker(
 
       if (decoded.failure !== undefined) {
         abandon();
-        rejectOnce(new Error(decoded.failure));
+        rejectOnce(failure("decoder", null, decoded.failure));
         return;
       }
 
@@ -914,7 +949,11 @@ export function streamDocker(
     child.on("close", (code) => {
       if (code !== 0) {
         rejectOnce(
-          new Error(`docker run exited with ${code}\n${stderrTail.join("\n")}`)
+          failure(
+            "exit",
+            code,
+            `docker run exited with ${code}\n${stderrTail.join("\n")}`
+          )
         );
         return;
       }

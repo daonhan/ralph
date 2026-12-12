@@ -5,6 +5,8 @@ import type {
   AgentAdapter,
   AgentCommandContext,
   AgentDecodeResult,
+  AgentDiagnosis,
+  AgentFailure,
   AgentStreamDecoder,
   StageMeta,
 } from "./types.js";
@@ -330,6 +332,20 @@ export function codexUpdateEnabled(): boolean {
 // update (offline, registry down) leaves the installed version in place.
 const CODEX_UPDATE_STEP = "codex update 1>&2 || true; ";
 
+// Names the CLI a stage that did not repair it is about to exec, and what
+// happened to the update, so a model refusal can say which CLI was refused.
+// Read-only and cut at 10 s; prints nothing when the check fails.
+const codexVersionLine = (update: string): string =>
+  "if v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
+  `echo "ralph: Codex CLI in volume ${CODEX_CLI_VOLUME}: $v (codex update ${update})" >&2; ` +
+  "fi; ";
+
+// RALPH_CODEX_UPDATE=0 runs the image's copy; this names it the same way.
+const CODEX_IMAGE_VERSION_STEP =
+  "if v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
+  'echo "ralph: Codex CLI from the image (RALPH_CODEX_UPDATE=0): $v" >&2; ' +
+  "fi; ";
+
 /**
  * npm can leave the volume's CLI unable to start: a release whose platform
  * package npm did not resolve (the launcher then throws `Missing optional
@@ -354,7 +370,8 @@ const CODEX_UPDATE_STEP = "codex update 1>&2 || true; ";
  * the lock at most 545 s (the `rm -rf` removals are not timed), under the
  * 600 s a waiting stage gives it; a stage that cannot take the lock in
  * that time touches nothing, says so in one line and runs the installed
- * CLI. The lock is released before `exec`. A stage that cannot open
+ * CLI. The lock is released before `exec`. A stage that execs a CLI it did
+ * not repair first names it in one line with the update's outcome. A stage that cannot open
  * the lock file (a directory or a file the agent cannot write in its place)
  * names it in one line and runs the plain update. An image without the
  * agent-owned prefix (no `NPM_CONFIG_PREFIX`), `flock` or a `timeout` that
@@ -365,11 +382,12 @@ const CODEX_GUARDED_UPDATE_STEP =
   'if ! { : 9>>"$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"; } 2>/dev/null; then ' +
   `echo "ralph: could not open the Codex CLI update lock file $NPM_CONFIG_PREFIX/.ralph-codex-update.lock in volume ${CODEX_CLI_VOLUME}; this stage runs codex update without the lock, check or repair" >&2; ` +
   CODEX_UPDATE_STEP +
+  codexVersionLine("ran without the lock") +
   "else " +
   "{ if flock -w 600 9; then " +
   'rm -rf "$NPM_CONFIG_PREFIX"/lib/node_modules/@openai/.codex-*; ' +
   "prev=$(timeout -k 5 10 codex --version 2>/dev/null) || prev=; prev=${prev#codex-cli }; " +
-  'if [ -n "$prev" ]; then timeout -k 10 240 codex update 1>&2 || true; fi; ' +
+  'upd="not run"; if [ -n "$prev" ]; then timeout -k 10 240 codex update 1>&2; upd="exit $?"; fi; ' +
   "if ! v=$(timeout -k 5 10 codex --version 2>/dev/null); then " +
   'case "$prev" in [0-9]*) want=$prev ;; *) want=latest ;; esac; ' +
   'rm -rf "$NPM_CONFIG_PREFIX/lib/node_modules/@openai/codex" "$NPM_CONFIG_PREFIX/bin/codex"; ' +
@@ -386,9 +404,12 @@ const CODEX_GUARDED_UPDATE_STEP =
   "else " +
   `echo "ralph: repaired the Codex CLI in volume ${CODEX_CLI_VOLUME}: $v" >&2; ` +
   "fi; " +
+  "else " +
+  `echo "ralph: Codex CLI in volume ${CODEX_CLI_VOLUME}: $v (codex update $upd)" >&2; ` +
   "fi; " +
   "else " +
   `echo "ralph: could not take the Codex CLI update lock in volume ${CODEX_CLI_VOLUME} within 600 s; this stage skips the update" >&2; ` +
+  codexVersionLine("skipped: the lock stayed busy") +
   "fi; " +
   '} 9>>"$NPM_CONFIG_PREFIX/.ralph-codex-update.lock"; ' +
   "fi; " +
@@ -399,7 +420,9 @@ const CODEX_GUARDED_UPDATE_STEP =
 export function codexSetupScript(): string {
   return (
     'mkdir -p "$CODEX_HOME"; ' +
-    (codexUpdateEnabled() ? CODEX_GUARDED_UPDATE_STEP : "") +
+    (codexUpdateEnabled()
+      ? CODEX_GUARDED_UPDATE_STEP
+      : CODEX_IMAGE_VERSION_STEP) +
     "for f in auth.json config.toml AGENTS.md; do " +
     `if [ -f "${CODEX_CREDS_MOUNT}/$f" ]; then cp "${CODEX_CREDS_MOUNT}/$f" "$CODEX_HOME/"; fi; ` +
     "done; " +
@@ -439,6 +462,131 @@ export function buildCodexArgs(context: AgentCommandContext): string[] {
   }
   args.push(context.promptInstruction);
   return args;
+}
+
+const UNREPAIRABLE = `ralph: the Codex CLI in volume ${CODEX_CLI_VOLUME} does not start`;
+const REPAIRED = `ralph: repaired the Codex CLI in volume ${CODEX_CLI_VOLUME}: `;
+const MISSING_DEPENDENCY = "Missing optional dependency @openai/codex-";
+const PLATFORM_PACKAGE = new RegExp("@openai/codex-[a-z0-9-]+");
+const REFUSED_MODEL =
+  /The '([^']+)' model (?:is not supported|requires a newer version of Codex)/;
+
+/**
+ * The CLI the stage's last `ralph:` line names, and what happened to it:
+ * `current` only when this attempt ran the release npm served, either an
+ * update that exited 0 or a repair from `@latest`.
+ */
+function reportedCli(tail: readonly string[]): {
+  version?: string;
+  state?: string;
+  current: boolean;
+} {
+  for (let i = tail.length - 1; i >= 0; i--) {
+    const line = tail[i];
+    if (!line.startsWith("ralph: ")) continue;
+    const version = /codex-cli \d[^\s)]*/.exec(line)?.[0];
+    if (!version) continue;
+    if (line.startsWith(REPAIRED)) {
+      return { version, state: "repaired from npm's latest", current: true };
+    }
+    if (line.includes("; rolled back to ")) {
+      return {
+        version,
+        state: "rolled back after codex update",
+        current: false,
+      };
+    }
+    const open = line.lastIndexOf("(codex update ");
+    const state =
+      open >= 0 && line.endsWith(")") ? line.slice(open + 1, -1) : undefined;
+    return { version, state, current: state === "codex update exit 0" };
+  }
+  return { current: false };
+}
+
+/** The server's refusal of a model, bare or inside Codex's JSON envelope. */
+function modelRefusal(
+  message: string
+):
+  { model?: string; text: string; status?: number; code?: string } | undefined {
+  let text = message;
+  let status: number | undefined;
+  let code: string | undefined;
+  if (message.trimStart().startsWith("{")) {
+    try {
+      const envelope = record(JSON.parse(message));
+      const error = record(envelope?.error);
+      if (typeof envelope?.status === "number") status = envelope.status;
+      if (typeof error?.code === "string") code = error.code;
+      if (typeof error?.message === "string") text = error.message;
+    } catch {
+      // Not JSON after all: read the message as it is.
+    }
+  }
+  // One line: the stop line and the --notify text keep only the first.
+  text = text.replace(/\s+/g, " ").trim();
+  const named = REFUSED_MODEL.exec(text);
+  if (!named && code !== "model_not_found") return undefined;
+  return { model: named?.[1], text, status, code };
+}
+
+/**
+ * Name the Codex failures a retry cannot change, from the attempt's own
+ * output. Final means no retry and the run stops; a cause the next attempt's
+ * update or another stage's repair could still change is named and retried.
+ */
+export function diagnoseCodexFailure(
+  failure: AgentFailure
+): AgentDiagnosis | undefined {
+  const updates = codexUpdateEnabled();
+  const tail = failure.stderrTail;
+  if (failure.source === "exit") {
+    const unrepairable = tail.find((line) => line.startsWith(UNREPAIRABLE));
+    if (failure.exitCode === 78 && unrepairable) {
+      // npm exit 0 is a release still publishing its platform package: the
+      // line says to rerun in a few minutes, which the retries' waits cover.
+      return {
+        message: unrepairable,
+        final: !unrepairable.includes("(npm exit 0:"),
+      };
+    }
+    const missing = tail.find((line) => line.includes(MISSING_DEPENDENCY));
+    if (!missing) return undefined;
+    const pkg =
+      PLATFORM_PACKAGE.exec(missing)?.[0] ?? "@openai/codex-<platform>";
+    if (!updates) {
+      return {
+        message: `ralph: the image's Codex CLI does not start (Missing optional dependency ${pkg}) and RALPH_CODEX_UPDATE=0 runs it without a repair; pull a current sandbox image or rebuild a custom one`,
+        final: true,
+      };
+    }
+    // The stage execs after releasing the update lock, or never took it, so
+    // another stage's update or the next attempt's repair can change this.
+    return {
+      message: `ralph: the Codex CLI in volume ${CODEX_CLI_VOLUME} does not start (Missing optional dependency ${pkg}); a retry may repair it, and if it does not, remove the volume when no Ralph run uses it: docker volume rm ${CODEX_CLI_VOLUME}`,
+      final: false,
+    };
+  }
+  const refusal = modelRefusal(failure.message);
+  if (!refusal) return undefined;
+  const cli = reportedCli(tail);
+  const detail = [
+    refusal.status === undefined ? "" : `HTTP ${refusal.status}`,
+    refusal.code ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const said = /[.!?]$/.test(refusal.text) ? refusal.text : `${refusal.text}.`;
+  const ran = cli.version ?? "a Codex CLI that did not report its version";
+  const mode = updates ? "updates on" : "updates off (RALPH_CODEX_UPDATE=0)";
+  return {
+    message:
+      `ralph: Codex refused the model${refusal.model ? ` ${refusal.model}` : ""}` +
+      `${detail ? ` (${detail})` : ""}: ${said} ` +
+      `This stage ran ${ran} with ${mode}${cli.state ? `, ${cli.state}` : ""}; ` +
+      "the CLI may predate this model, or the account cannot use it.",
+    final: !updates || cli.current,
+  };
 }
 
 export const codexAdapter = {
@@ -486,4 +634,5 @@ export const codexAdapter = {
   },
   buildCommand: buildCodexArgs,
   createDecoder: createCodexDecoder,
+  diagnoseFailure: diagnoseCodexFailure,
 } satisfies AgentAdapter;
