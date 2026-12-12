@@ -338,18 +338,26 @@ copy and the same `exec "$0" "$@"` re-exec, and the updated CLI persists in the
 `ralph-codex-cli` volume mounted over `/home/agent/.npm-global` — the agent-owned npm prefix
 the image installs `@openai/codex` into, so `npm` can replace it without root.
 `ARG CODEX_VERSION` is therefore the floor the volume is seeded from, not the version
-that runs. The volume is shared by every stage on the host, so the step first takes
-`flock -w 600` on `.ralph-codex-update.lock` in the volume root; the kernel releases the
-lock when a stage dies, and the step releases it before `exec`. Under the lock it removes
-npm's leftover `@openai/.codex-*` directories, runs `codex update` when `codex --version`
-answers, then checks `codex --version` again. A CLI that does not start is removed and
-reinstalled with `npm install -g`: the version that ran before the update (a rollback),
-else `latest`. `timeout` cuts `codex update` and `npm install` at 240 s each. A CLI that
-still does not start ends the stage with exit 78. A stage whose 600 s wait runs out skips
-the update and runs the installed CLI. A repair, a rollback, exit 78 and a lock timeout
-each print one `ralph:` line on stderr, so stdout stays the JSONL the runner decodes. An
-image without `NPM_CONFIG_PREFIX` or `flock` keeps the plain `codex update 1>&2 || true;`.
-`RALPH_CODEX_UPDATE=0` drops the update and the mount together.
+that runs. Unlike Claude's, its per-stage cost is not a version check: the volume holds the
+CLI but not npm's download cache, so each stage's `codex update` downloads the release again
+(46 s and 60 s measured in two fresh containers on a current CLI). The volume is shared by
+every stage on the host, so the step opens `.ralph-codex-update.lock` in the volume root and
+takes `flock -w 600` on it; the kernel releases the lock when a stage dies, and the step
+releases it before `exec`. Under the lock it removes npm's leftover `@openai/.codex-*`
+directories, runs `codex update` when `codex --version` answers, then checks
+`codex --version` again; a check that exits non-zero or runs past its 10 s cut counts as a
+CLI that does not start. A CLI that does not start is removed and reinstalled with
+`npm install -g`: the version that ran before the update (a rollback), else `latest`.
+`timeout` cuts `codex update` and `npm install` at 240 s each (10 s more to die) and each
+`codex --version` at 10 s (5 s more), so a holder keeps the lock at most 560 s, under the
+600 s wait. A CLI that still does not start ends the stage with exit 78. A stage that cannot
+take the lock within 600 s skips the update and runs the installed CLI. A stage that cannot
+open the lock file (a directory, or a file the `agent` user cannot write, at that path) runs
+the plain update without the lock, check or repair. A repair, a rollback, exit 78, a lock
+not taken and a lock file not opened each print one `ralph:` line on stderr, so stdout stays
+the JSONL the runner decodes. An image without `NPM_CONFIG_PREFIX`, `flock` or `timeout`
+keeps the plain `codex update 1>&2 || true;`. `RALPH_CODEX_UPDATE=0` drops the update and
+the mount together.
 
 Flag/environment tuning is resolved once per run by `resolveAgentTuning`
 (`agents/index.ts`) and handed to every stage. Each field takes the first source
