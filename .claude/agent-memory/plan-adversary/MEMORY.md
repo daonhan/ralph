@@ -5,4 +5,6 @@
 - [Path strings as match keys](path-string-match-keys.md) — docker labels/filters keyed on host paths miss on Windows case, subst, WSL /mnt; key on IDs the shared files already carry
 - [Escaped-literal site sweeps](escaped-literal-site-sweeps.md) — literal grep for a pin/default misses regex-escaped test copies (`/0\.154\.0/`); grep both forms
 - [Cache volume shadows new image](cache-volume-shadows-new-image.md) — new image doesn't reach a non-empty ralph-*-cli volume; failed update runs the stale CLI
+- [Self-heal on a shared volume](shared-volume-self-heal.md) — rm -rf repair in a host-wide volume races other stages; "CLI starts" misses blocked updates
+- [Lock wait vs unbounded hold](lock-wait-vs-unbounded-hold.md) — waiters that time out and proceed need a holder bounded below the wait; else they act on half-written state
 - Check executable verification recipes against actual interfaces and import-time configuration; plausible snippets can fail before testing the feature or exercise a different target than the evidence names.
