@@ -122,6 +122,11 @@ export interface AgentAdapter {
    */
   volumeMounts(): SandboxVolume[];
   buildCommand(context: AgentCommandContext): string[];
+  /**
+   * What `--check-agent` runs after the image: the setup step a stage's
+   * command starts with, then the CLI's `--version` instead of a turn.
+   */
+  checkCommand(): string[];
   createDecoder(): AgentStreamDecoder;
   /**
    * Name the cause of a failed attempt, and say whether a retry could change

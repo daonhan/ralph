@@ -2,17 +2,23 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  describeSelectedAgent,
   parseFlags,
   printConfig,
   printHelp,
   printVersion,
+  type CliFlags,
 } from "./cli-help.js";
 import {
   CODEX_USER_CONFIG_REQUIRES_CODEX,
   resolveAgentSelection,
+  resolveAgentTuning,
+  validateAgentTuning,
+  type AgentName,
 } from "./agents/index.js";
 import { detachAndExit } from "./detach.js";
 import { runLoop } from "./loop.js";
+import { checkAgentCli, type AgentCheck } from "./runner.js";
 import type { RunEndReason } from "./run-log.js";
 import type { Stage } from "./stages.js";
 
@@ -26,6 +32,17 @@ export const EXIT_CODES: Partial<Record<RunEndReason, number>> = {
   failed: 1,
   refused: 75,
 };
+
+/**
+ * Exit status of `--check-agent`. 69 is EX_UNAVAILABLE: Ralph got no image or
+ * could not start the container, so the CLI was not checked. 64 is EX_USAGE.
+ */
+export const CHECK_EXIT_CODES = {
+  starts: 0,
+  fails: 1,
+  unavailable: 69,
+  usage: 64,
+} as const;
 
 export type RunBinConfig = {
   /** Bin name for usage/version/config output (e.g. "ralph-afk"). */
@@ -96,6 +113,16 @@ export async function runBin(argv: string[], cfg: RunBinConfig): Promise<void> {
     return;
   }
 
+  if (flags.checkAgent) {
+    process.exitCode = await runAgentCheck(
+      cfg.bin,
+      selection.agent,
+      ralphDir,
+      flags
+    );
+    return;
+  }
+
   const inputs = cfg.takesInputArg ? flags.rest[0] : "";
   const iterationsArg = cfg.takesInputArg ? flags.rest[1] : flags.rest[0];
   if ((cfg.takesInputArg && !inputs) || !iterationsArg) {
@@ -136,4 +163,69 @@ export async function runBin(argv: string[], cfg: RunBinConfig): Promise<void> {
   });
   const exitCode = EXIT_CODES[reason];
   if (exitCode !== undefined) process.exitCode = exitCode;
+}
+
+/**
+ * `--check-agent`: start the selected agent's CLI once in the sandbox and say
+ * in one line whether it starts. It takes no positionals: given the same bare
+ * argv, a Ralph that predates the flag prints its usage and exits 1 instead of
+ * starting a loop. Returns the exit status.
+ */
+async function runAgentCheck(
+  bin: string,
+  agent: AgentName,
+  ralphDir: string,
+  flags: CliFlags
+): Promise<number> {
+  const tuning = resolveAgentTuning(
+    agent,
+    { model: flags.model, effort: flags.effort },
+    process.env
+  );
+  const problem = validateAgentTuning(agent, tuning);
+  if (flags.rest.length > 0 || problem) {
+    if (problem) console.error(problem);
+    console.error(`Usage: ${bin} --check-agent [--agent <claude|codex>]`);
+    return CHECK_EXIT_CODES.usage;
+  }
+  const model = describeSelectedAgent(
+    agent,
+    flags.codexUserConfig,
+    tuning
+  ).model;
+
+  const abort = new AbortController();
+  let signalExit = 130;
+  const onSignal = (signal: NodeJS.Signals): void => {
+    signalExit = signal === "SIGINT" ? 130 : 143;
+    abort.abort();
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  let check: AgentCheck | undefined;
+  try {
+    check = await checkAgentCli(agent, ralphDir, abort.signal);
+  } catch (err) {
+    if (!abort.signal.aborted) throw err;
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+  }
+  if (!check || abort.signal.aborted) return signalExit;
+
+  const cli = `[${bin}] ${agent} CLI`;
+  if (check.status === "starts") {
+    process.stdout.write(
+      `${cli} starts in the sandbox: ${check.detail}; model ${model} not probed\n`
+    );
+  } else if (check.status === "fails") {
+    process.stderr.write(
+      `${cli} does not start in the sandbox: ${check.detail}\n`
+    );
+  } else {
+    process.stderr.write(
+      `[${bin}] could not check the ${agent} CLI: ${check.detail}\n`
+    );
+  }
+  return CHECK_EXIT_CODES[check.status];
 }

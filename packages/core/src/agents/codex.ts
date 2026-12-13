@@ -430,12 +430,14 @@ export function codexSetupScript(): string {
   );
 }
 
+/** The setup step and the CLI: how a stage's argv and the check's begin. */
+function codexLauncher(): string[] {
+  return ["bash", "-c", codexSetupScript(), "codex"];
+}
+
 export function buildCodexArgs(context: AgentCommandContext): string[] {
   const args = [
-    "bash",
-    "-c",
-    codexSetupScript(),
-    "codex",
+    ...codexLauncher(),
     "exec",
     "--json",
     "--ephemeral",
@@ -633,6 +635,7 @@ export const codexAdapter = {
     ];
   },
   buildCommand: buildCodexArgs,
+  checkCommand: () => [...codexLauncher(), "--version"],
   createDecoder: createCodexDecoder,
   diagnoseFailure: diagnoseCodexFailure,
 } satisfies AgentAdapter;

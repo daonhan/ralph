@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type StdioOptions } from "node:child_process";
 import {
   appendFileSync,
   closeSync,
@@ -306,7 +306,17 @@ function abortError(): Error {
 
 type DockerCommandOptions = {
   signal?: AbortSignal;
-  stdio: "ignore" | "inherit";
+  stdio: StdioOptions;
+};
+
+/** `ensureImage`'s options. A run passes only its abort signal. */
+export type EnsureImageOptions = {
+  signal?: AbortSignal;
+  /**
+   * Where `docker pull` and `docker build` write their progress. `"stderr"`
+   * keeps stdout free for a caller that prints its own result there.
+   */
+  output?: "inherit" | "stderr";
 };
 
 function runDockerCommand(
@@ -415,8 +425,10 @@ function ensureImageSync(buildContext?: string): void {
 
 async function ensureImageAsync(
   buildContext: string | undefined,
-  options: RunStageOptions
+  options: EnsureImageOptions
 ): Promise<void> {
+  const progress: StdioOptions =
+    options.output === "stderr" ? ["ignore", 2, 2] : "inherit";
   const hasLocal =
     (await runDockerCommand(["image", "inspect", IMAGE_REF], {
       stdio: "ignore",
@@ -427,7 +439,7 @@ async function ensureImageAsync(
 
   process.stderr.write(`${dim("pulling")} ${IMAGE_REF}\n`);
   const pullStatus = await runDockerCommand(["pull", IMAGE_REF], {
-    stdio: "inherit",
+    stdio: progress,
     signal: options.signal,
   });
   if (pullStatus === 0) return;
@@ -438,7 +450,7 @@ async function ensureImageAsync(
   const buildStatus = await runDockerCommand(
     ["build", "-t", IMAGE_REF, "-f", dockerfile, buildContext as string],
     {
-      stdio: "inherit",
+      stdio: progress,
       signal: options.signal,
     }
   );
@@ -450,11 +462,11 @@ async function ensureImageAsync(
 export function ensureImage(buildContext?: string): void;
 export function ensureImage(
   buildContext: string | undefined,
-  options: RunStageOptions
+  options: EnsureImageOptions
 ): Promise<void>;
 export function ensureImage(
   buildContext?: string,
-  options?: RunStageOptions
+  options?: EnsureImageOptions
 ): void | Promise<void> {
   if (options) return ensureImageAsync(buildContext, options);
   return ensureImageSync(buildContext);
@@ -686,6 +698,119 @@ export function removeContainer(name: string): void {
   } catch {
     // Same: the stage outcome stands either way.
   }
+}
+
+/** What `--check-agent` found. `detail` is one line. */
+export type AgentCheck = {
+  /**
+   * `starts`: the CLI printed its version after the stage's setup step.
+   * `fails`: the container ran and exited non-zero. `unavailable`: Ralph got
+   * no image or could not start the container, so nothing was checked.
+   */
+  status: "starts" | "fails" | "unavailable";
+  detail: string;
+};
+
+/**
+ * Start the agent's CLI once in the sandbox the way a stage starts it: same
+ * image, credential mounts, environment, volumes and setup step, then
+ * `--version` instead of a turn. No workspace, skills, docker.sock or
+ * `ralph.run` label: a check is not a run. With updates on, the setup step
+ * updates and repairs the shared volume as a stage does. Rejects with an
+ * AbortError when `signal` aborts, after removing the container.
+ */
+export async function checkAgentCli(
+  agentName: AgentName,
+  buildContext: string | undefined,
+  signal: AbortSignal
+): Promise<AgentCheck> {
+  try {
+    await ensureImage(buildContext, { signal, output: "stderr" });
+  } catch (err) {
+    if (signal.aborted) throw err;
+    return {
+      status: "unavailable",
+      detail: err instanceof Error ? err.message : String(err),
+    };
+  }
+  const adapter = getAgentAdapter(agentName);
+  const name = `ralph-check-${process.pid}-${Date.now()}`;
+  const args = [
+    "run",
+    "--rm",
+    "--name",
+    name,
+    ...resolveAgentRuntimeArgs(adapter, resolveHostHome()),
+    ...resolveAgentVolumeArgs(adapter),
+    IMAGE_REF,
+    ...adapter.checkCommand(),
+  ];
+  const run = await new Promise<{
+    code: number | null;
+    error?: Error;
+    stdout: string;
+    stderr: string;
+  }>((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"] });
+    const onAbort = (): void => {
+      child.kill();
+      removeContainer(name);
+      reject(abortError());
+    };
+    const done = (code: number | null, error?: Error): void => {
+      signal.removeEventListener("abort", onAbort);
+      resolve({ code, error, stdout, stderr });
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+      process.stderr.write(chunk);
+    });
+    child.on("error", (err) => done(null, err));
+    child.on("close", (code) => done(code));
+  });
+  const lines = (text: string): string[] =>
+    text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+  const stderrLines = lines(run.stderr);
+  const lastStderr = stderrLines[stderrLines.length - 1];
+  if (run.error) {
+    return { status: "unavailable", detail: `docker: ${run.error.message}` };
+  }
+  if (run.code === 0) {
+    const version = lines(run.stdout).pop() ?? "no version printed";
+    const setup = stderrLines
+      .filter((line) => line.startsWith("ralph: "))
+      .pop()
+      ?.slice("ralph: ".length);
+    return {
+      status: "starts",
+      detail: setup ? `${version}; setup: ${setup}` : version,
+    };
+  }
+  const exited = `docker run exited with ${run.code}`;
+  const raw = lastStderr ? `${exited}: ${lastStderr}` : exited;
+  // 125 is docker's own failure (daemon, mount, image): the CLI never ran.
+  if (run.code === 125) return { status: "unavailable", detail: raw };
+  let diagnosis: AgentDiagnosis | undefined;
+  try {
+    diagnosis = adapter.diagnoseFailure?.({
+      source: "exit",
+      exitCode: run.code,
+      message: exited,
+      stderrTail: stderrLines.slice(-STDERR_TAIL_LINES),
+    });
+  } catch {
+    diagnosis = undefined;
+  }
+  return { status: "fails", detail: diagnosis?.message ?? raw };
 }
 
 export async function runStage(

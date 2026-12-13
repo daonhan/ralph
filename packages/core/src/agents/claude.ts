@@ -284,6 +284,13 @@ export function claudeUpdateEnabled(): boolean {
 // failed update (offline, registry down) runs the version already installed.
 const CLAUDE_UPDATE_SCRIPT = 'claude update 1>&2 || true; exec "$0" "$@"';
 
+/** The update step and the CLI: how a stage's argv and the check's begin. */
+function claudeLauncher(): string[] {
+  return claudeUpdateEnabled()
+    ? ["bash", "-c", CLAUDE_UPDATE_SCRIPT, "claude"]
+    : ["claude"];
+}
+
 function buildClaudeCommand(
   stage: Stage,
   promptInstruction: string,
@@ -291,9 +298,7 @@ function buildClaudeCommand(
   skillsMounted = false,
   effortArgs: string[] = []
 ): string[] {
-  const args = claudeUpdateEnabled()
-    ? ["bash", "-c", CLAUDE_UPDATE_SCRIPT, "claude"]
-    : ["claude"];
+  const args = claudeLauncher();
   // `--add-dir <directories...>` is variadic, so it goes first: emitted right
   // before the prompt positional it would swallow it (the argv shape when
   // `--model` is omitted under third-party routing).
@@ -386,5 +391,6 @@ export const claudeAdapter = {
     ];
   },
   buildCommand: buildFromContext,
+  checkCommand: () => [...claudeLauncher(), "--version"],
   createDecoder: createClaudeDecoder,
 } satisfies AgentAdapter;
