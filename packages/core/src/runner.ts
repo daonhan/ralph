@@ -774,6 +774,8 @@ export async function checkAgentCli(
     child.on("error", (err) => done(null, err));
     child.on("close", (code) => done(code));
   });
+  // The caller's result line follows on stderr: start it on its own line.
+  if (run.stderr && !run.stderr.endsWith("\n")) process.stderr.write("\n");
   const lines = (text: string): string[] =>
     text
       .split(/\r?\n/)

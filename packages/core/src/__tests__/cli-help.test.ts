@@ -335,6 +335,9 @@ it("documents both new flags and RALPH_AGENT", () => {
   expect(output).toContain("--agent <claude|codex>");
   expect(output).toContain("--check-agent [--agent <claude|codex>]");
   expect(output).toContain("exit 0 does not mean the model is served");
+  expect(output).toContain("64 (usage)");
+  expect(output).toContain("with updates on");
+  expect(output).not.toContain("which updates");
   expect(output).toContain("--codex-user-config");
   expect(output).toContain("RALPH_AGENT");
   expect(output).toContain("gpt-6-sol");

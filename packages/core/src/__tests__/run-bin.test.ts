@@ -185,6 +185,32 @@ describe("runBin --check-agent", () => {
     expect(runLoopMock).not.toHaveBeenCalled();
   });
 
+  it("refuses a flag the parser rejects with exit 64 and the check's usage", async () => {
+    await expect(
+      runBin(["--check-agent", "--model"], config(false))
+    ).resolves.toBeUndefined();
+    expect(process.exitCode).toBe(64);
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      ["--model requires a value"],
+      ["Usage: ralph-ghafk --check-agent [--agent <claude|codex>]"],
+    ]);
+    expect(checkAgentCliMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses Codex user config with Claude with exit 64 and the check's usage", async () => {
+    await expect(
+      runBin(["--check-agent", "--codex-user-config"], config(true))
+    ).resolves.toBeUndefined();
+    expect(process.exitCode).toBe(64);
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      [
+        "--codex-user-config requires Codex; select it with --agent codex or RALPH_AGENT=codex",
+      ],
+      ["Usage: ralph-afk --check-agent [--agent <claude|codex>]"],
+    ]);
+    expect(checkAgentCliMock).not.toHaveBeenCalled();
+  });
+
   it("lets --print-config win", async () => {
     await runBin(["--print-config", "--check-agent"], config(false));
     expect(checkAgentCliMock).not.toHaveBeenCalled();

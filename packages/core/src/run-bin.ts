@@ -65,10 +65,21 @@ export type RunBinConfig = {
 /**
  * Shared entry for the AFK bins: parse flags, handle --version/--help/--print-config,
  * resolve the workspace / docker-context / package dirs, validate the positional args,
- * optionally fork into the background (--detach), then drive runLoop.
+ * optionally fork into the background (--detach), then drive runLoop. --check-agent
+ * skips those last three steps and runs one check container instead of runLoop.
  */
 export async function runBin(argv: string[], cfg: RunBinConfig): Promise<void> {
-  const flags = parseFlags(argv);
+  let flags: CliFlags;
+  try {
+    flags = parseFlags(argv);
+  } catch (err) {
+    if (!argv.includes("--check-agent")) throw err;
+    process.exitCode = checkUsage(
+      cfg.bin,
+      err instanceof Error ? err.message : String(err)
+    );
+    return;
+  }
 
   if (flags.version) {
     printVersion(cfg.bin, cfg.cliVersion);
@@ -81,7 +92,9 @@ export async function runBin(argv: string[], cfg: RunBinConfig): Promise<void> {
 
   const selection = resolveAgentSelection(flags.agent, process.env.RALPH_AGENT);
   if (flags.codexUserConfig && selection.agent !== "codex") {
-    throw new Error(CODEX_USER_CONFIG_REQUIRES_CODEX);
+    if (!flags.checkAgent) throw new Error(CODEX_USER_CONFIG_REQUIRES_CODEX);
+    process.exitCode = checkUsage(cfg.bin, CODEX_USER_CONFIG_REQUIRES_CODEX);
+    return;
   }
 
   // run-bin.js ships in the same dist/ dir as the bin entrypoints, so ".." is
@@ -168,8 +181,9 @@ export async function runBin(argv: string[], cfg: RunBinConfig): Promise<void> {
 /**
  * `--check-agent`: start the selected agent's CLI once in the sandbox and say
  * in one line whether it starts. It takes no positionals: given the same bare
- * argv, a Ralph that predates the flag prints its usage and exits 1 instead of
- * starting a loop. Returns the exit status.
+ * argv, a Ralph that predates the flag exits 1 without starting a loop
+ * (`ralph-afk` with its usage, `ralph-ghafk` with
+ * `Invalid iterations: --check-agent`). Returns the exit status.
  */
 async function runAgentCheck(
   bin: string,
@@ -183,11 +197,7 @@ async function runAgentCheck(
     process.env
   );
   const problem = validateAgentTuning(agent, tuning);
-  if (flags.rest.length > 0 || problem) {
-    if (problem) console.error(problem);
-    console.error(`Usage: ${bin} --check-agent [--agent <claude|codex>]`);
-    return CHECK_EXIT_CODES.usage;
-  }
+  if (flags.rest.length > 0 || problem) return checkUsage(bin, problem);
   const model = describeSelectedAgent(
     agent,
     flags.codexUserConfig,
@@ -228,4 +238,11 @@ async function runAgentCheck(
     );
   }
   return CHECK_EXIT_CODES[check.status];
+}
+
+/** Print `problem` and the check's usage line; returns the usage exit status. */
+function checkUsage(bin: string, problem?: string): number {
+  if (problem) console.error(problem);
+  console.error(`Usage: ${bin} --check-agent [--agent <claude|codex>]`);
+  return CHECK_EXIT_CODES.usage;
 }

@@ -912,7 +912,7 @@ The Claude Code CLI in the image is a build-time snapshot; every Claude stage re
 `docker run` argv shape), unless `RALPH_CLAUDE_UPDATE=0`. The pinned Codex CLI is refreshed
 the same way — `codex update` per stage, cached in `ralph-codex-cli`, unless
 `RALPH_CODEX_UPDATE=0` — so `ARG CODEX_VERSION` seeds a new, empty volume and is the version
-that runs only with `RALPH_CODEX_UPDATE=0`.
+that runs with `RALPH_CODEX_UPDATE=0`.
 
 Python runtime selection is static: the image supplies one baked system Python,
 and the runner does not inspect `.python-version`, `.tool-versions`, `.mise.toml`,

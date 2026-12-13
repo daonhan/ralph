@@ -358,8 +358,11 @@ To check before a run that the agent's CLI starts, run
 `ralph-ghafk --agent codex --check-agent` (or the same flag on `ralph-afk`). Exit
 `0` proves that the CLI starts after the stage's own setup step, and no more:
 not that the model is served, that the agent is logged in, or that an update
-succeeded. For Codex the line's `setup:` clause carries the setup step's last
-`ralph:` line, which says how the update went (or that updates are off);
+succeeded. For Codex the line has a `setup:` clause when the setup step prints
+a `ralph:` line: the clause carries the last one, which says how the update
+went (or that updates are off). The step prints none on an image without
+`NPM_CONFIG_PREFIX`, `flock` or a `timeout` that takes `-k`, which runs a
+plain `codex update` with no check or repair, so the line has no clause.
 Claude's setup step prints none, so its line names only the version. With
 updates on, the check updates the shared volume exactly as a stage does, and
 for Codex repairs it too: a Codex check downloads the release again, can wait
@@ -573,7 +576,7 @@ Also supports:
 - `ralph-afk --help` (or `-h`) — usage, flags, env vars.
 - `ralph-afk --version` (or `-V`) — print bin + core version and exit.
 - `ralph-afk --print-config` — print resolved workspace / docker context / image / docker-socket status / history dir and exit. Use for diagnostics before launching a real loop.
-- `ralph-afk --check-agent` — start the selected agent's CLI once in the sandbox, with a stage's image, credential mounts, volumes and setup step, then `--version` instead of a turn. It prints one line and exits `0` if the CLI starts (on stdout: `[ralph-afk] <agent> CLI starts in the sandbox: <version>[; setup: …]; model <model> not probed`), `1` if it does not (on stderr, with the cause), `69` if Ralph could not check it (no image, no docker, or docker's own exit 125) or `64` on a usage error (positionals, or an effort level a run would refuse). No model call, no history, no run log. See "1. Get the image" for what exit `0` proves and what a check costs.
+- `ralph-afk --check-agent` — start the selected agent's CLI once in the sandbox, with a stage's image, credential mounts, volumes and setup step, then `--version` instead of a turn. It prints one line and exits `0` if the CLI starts (on stdout: `[ralph-afk] <agent> CLI starts in the sandbox: <version>[; setup: …]; model <model> not probed`), `1` if it does not (on stderr, with the cause), `69` if Ralph could not check it (no image, no docker, or docker's own exit 125) or `64` on a usage error (positionals, a flag Ralph refuses such as `--model` without a value, an effort level a run would refuse, or `--codex-user-config` without Codex). No model call, no history, no run log. See "1. Get the image" for what exit `0` proves and what a check costs.
 
 - `<plan-and-prd>` — a single string forwarded verbatim as `{{ INPUTS }}` in the template. Conventionally paths to plan and PRD files.
 - `<iterations>` — max loop iterations. Exits early if implementer emits the sentinel.

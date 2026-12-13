@@ -241,6 +241,16 @@ describe("checkAgentCli", () => {
     });
   });
 
+  it("ends forwarded stderr with a newline so the result line stands alone", async () => {
+    scriptDocker({ run: { code: 127, stderr: "launch failed" } });
+    await checkAgentCli("claude", undefined, signal);
+    const forwarded = vi
+      .mocked(process.stderr.write)
+      .mock.calls.map((call) => String(call[0]))
+      .join("");
+    expect(forwarded).toMatch(/launch failed\n$/);
+  });
+
   it("counts a diagnosis hook that throws as no diagnosis", async () => {
     vi.spyOn(getAgentAdapter("codex"), "diagnoseFailure").mockImplementation(
       () => {
@@ -253,6 +263,21 @@ describe("checkAgentCli", () => {
       detail: "docker run exited with 1: Error: boom",
     });
   });
+
+  it.each([126, 127])(
+    "counts exit %s from the container as a CLI that does not start",
+    async (code) => {
+      const diagnose = vi.spyOn(getAgentAdapter("codex"), "diagnoseFailure");
+      scriptDocker({ run: { code, stderr: "exec: codex: not found\n" } });
+      await expect(checkAgentCli("codex", undefined, signal)).resolves.toEqual({
+        status: "fails",
+        detail: expect.any(String),
+      });
+      expect(diagnose).toHaveBeenCalledWith(
+        expect.objectContaining({ source: "exit", exitCode: code })
+      );
+    }
+  );
 
   it("reports docker's own exit 125 as a check that could not run", async () => {
     scriptDocker({
