@@ -244,11 +244,13 @@ describe("checkAgentCli", () => {
   it("ends forwarded stderr with a newline so the result line stands alone", async () => {
     scriptDocker({ run: { code: 127, stderr: "launch failed" } });
     await checkAgentCli("claude", undefined, signal);
+    // Leave out the image step's `pulling <ref>` line.
     const forwarded = vi
       .mocked(process.stderr.write)
       .mock.calls.map((call) => String(call[0]))
+      .filter((text) => !text.includes(IMAGE_REF))
       .join("");
-    expect(forwarded).toMatch(/launch failed\n$/);
+    expect(forwarded).toBe("launch failed\n");
   });
 
   it.each([
@@ -259,10 +261,12 @@ describe("checkAgentCli", () => {
     async (code, stderr) => {
       scriptDocker({ run: { code, stdout: "2.1.300\n", stderr } });
       await checkAgentCli("claude", undefined, signal);
-      const writes = vi
+      const forwarded = vi
         .mocked(process.stderr.write)
-        .mock.calls.map((call) => String(call[0]));
-      expect(writes).not.toContain("\n");
+        .mock.calls.map((call) => String(call[0]))
+        .filter((text) => !text.includes(IMAGE_REF))
+        .join("");
+      expect(forwarded).toBe(stderr);
     }
   );
 

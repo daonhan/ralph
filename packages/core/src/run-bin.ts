@@ -15,6 +15,7 @@ import {
   resolveAgentTuning,
   validateAgentTuning,
   type AgentName,
+  type AgentSelection,
 } from "./agents/index.js";
 import { detachAndExit } from "./detach.js";
 import { runLoop } from "./loop.js";
@@ -90,7 +91,17 @@ export async function runBin(argv: string[], cfg: RunBinConfig): Promise<void> {
     return;
   }
 
-  const selection = resolveAgentSelection(flags.agent, process.env.RALPH_AGENT);
+  let selection: AgentSelection;
+  try {
+    selection = resolveAgentSelection(flags.agent, process.env.RALPH_AGENT);
+  } catch (err) {
+    if (!flags.checkAgent) throw err;
+    process.exitCode = checkUsage(
+      cfg.bin,
+      err instanceof Error ? err.message : String(err)
+    );
+    return;
+  }
   if (flags.codexUserConfig && selection.agent !== "codex") {
     if (!flags.checkAgent) throw new Error(CODEX_USER_CONFIG_REQUIRES_CODEX);
     process.exitCode = checkUsage(cfg.bin, CODEX_USER_CONFIG_REQUIRES_CODEX);

@@ -360,15 +360,16 @@ To check before a run that the agent's CLI starts, run
 not that the model is served, that the agent is logged in, or that an update
 succeeded. For Codex the line has a `setup:` clause when the setup step prints
 a `ralph:` line: the clause carries the last one, which says how the update
-went (or that updates are off). The step prints none on an image without
-`NPM_CONFIG_PREFIX`, `flock` or a `timeout` that takes `-k`, which runs a
-plain `codex update` with no check or repair, so the line has no clause.
-Claude's setup step prints none, so its line names only the version. With
-updates on, the check updates the shared volume exactly as a stage does, and
-for Codex repairs it too: a Codex check downloads the release again, can wait
-up to 600 s for the volume's lock and its timed steps hold the lock for at most
-545 s, and `claude update` has no time bound. So a gate should not run it
-before every launch. A gate reads the exit status; on `1` or `69` the cause is
+went (or that updates are off). With updates on, an image without
+`NPM_CONFIG_PREFIX`, `flock` or a `timeout` that takes `-k` runs a plain
+`codex update` with no check or repair, and the step prints no `ralph:` line of
+its own, so the line has no clause. Claude's setup step prints none, so its
+line names only the version. With updates on, the check runs the same setup
+step as a stage, which can update the shared volume and, for Codex, repair it:
+a Codex check downloads the release again, can wait up to 600 s for the
+volume's lock and its timed steps hold the lock for at most 545 s, and
+`claude update` has no time bound. So a gate should not run it before every
+launch. A gate reads the exit status; on `1` or `69` the cause is
 the last stderr line. A gate first looks for `--check-agent` in `--help`,
 because a Ralph that predates the flag rejects that argv with exit `1`.
 
@@ -576,7 +577,7 @@ Also supports:
 - `ralph-afk --help` (or `-h`) — usage, flags, env vars.
 - `ralph-afk --version` (or `-V`) — print bin + core version and exit.
 - `ralph-afk --print-config` — print resolved workspace / docker context / image / docker-socket status / history dir and exit. Use for diagnostics before launching a real loop.
-- `ralph-afk --check-agent` — start the selected agent's CLI once in the sandbox, with a stage's image, credential mounts, volumes and setup step, then `--version` instead of a turn. It prints one line and exits `0` if the CLI starts (on stdout: `[ralph-afk] <agent> CLI starts in the sandbox: <version>[; setup: …]; model <model> not probed`), `1` if it does not (on stderr, with the cause), `69` if Ralph could not check it (no image, no docker, or docker's own exit 125) or `64` on a usage error (positionals, a flag Ralph refuses such as `--model` without a value, an effort level a run would refuse, or `--codex-user-config` without Codex). No model call, no history, no run log. See "1. Get the image" for what exit `0` proves and what a check costs.
+- `ralph-afk --check-agent` — start the selected agent's CLI once in the sandbox, with a stage's image, credential mounts, volumes and setup step, then `--version` instead of a turn. It exits `0` if the CLI starts (on stdout: `[ralph-afk] <agent> CLI starts in the sandbox: <version>[; setup: …]; model <model> not probed`), `1` if it does not (on stderr, with the cause), `69` if Ralph could not check it (no image, no docker, or docker's own exit 125) or `64` on a usage error (positionals, a flag Ralph refuses such as `--model` without a value, an effort level a run would refuse, `--codex-user-config` without Codex, or an unsupported `RALPH_AGENT` value when `--agent` is not given), printing the refusal's own message, when there is one, before the usage line. A finished check prints one result line. No model call, no history, no run log. See "1. Get the image" for what exit `0` proves and what a check costs.
 
 - `<plan-and-prd>` — a single string forwarded verbatim as `{{ INPUTS }}` in the template. Conventionally paths to plan and PRD files.
 - `<iterations>` — max loop iterations. Exits early if implementer emits the sentinel.

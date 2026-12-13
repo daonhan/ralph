@@ -211,6 +211,28 @@ describe("runBin --check-agent", () => {
     expect(checkAgentCliMock).not.toHaveBeenCalled();
   });
 
+  it("refuses an unsupported RALPH_AGENT with exit 64 and the check's usage", async () => {
+    process.env.RALPH_AGENT = "bogus";
+    await expect(
+      runBin(["--check-agent"], config(false))
+    ).resolves.toBeUndefined();
+    expect(process.exitCode).toBe(64);
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      ['Unsupported agent "bogus"; expected "claude" or "codex"'],
+      ["Usage: ralph-ghafk --check-agent [--agent <claude|codex>]"],
+    ]);
+    expect(checkAgentCliMock).not.toHaveBeenCalled();
+  });
+
+  it("still throws an unsupported RALPH_AGENT for a run", async () => {
+    process.env.RALPH_AGENT = "bogus";
+    await expect(runBin(["1"], config(false))).rejects.toThrow(
+      'Unsupported agent "bogus"; expected "claude" or "codex"'
+    );
+    expect(process.exitCode).toBeUndefined();
+    expect(runLoopMock).not.toHaveBeenCalled();
+  });
+
   it("still throws a flag the parser rejects for a run", async () => {
     await expect(runBin(["--model"], config(false))).rejects.toThrow(
       "--model requires a value"

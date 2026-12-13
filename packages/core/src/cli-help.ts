@@ -198,10 +198,10 @@ Flags:
   -h, --help          show this help and exit
   -V, --version       print bin + core version and exit
   --print-config      resolve workspace / docker context / image / docker socket, print, exit without launching docker
-  --check-agent       start the agent's CLI once in the sandbox with a stage's mounts and setup step (with updates on,
-                      it updates the CLI as a stage does and, for Codex, repairs its volume), print its version,
-                      exit 0 (starts), 1 (does not start), 64 (usage) or 69 (could not check); no model call, so
-                      exit 0 does not mean the model is served
+  --check-agent       start the agent's CLI once in the sandbox with a stage's credential mounts, volumes and setup
+                      step (with updates on, the step tries to update the CLI and, for Codex, can repair its volume),
+                      print its version, exit 0 (starts), 1 (does not start), 64 (usage) or 69 (could not check); no
+                      model call, so exit 0 does not mean the model is served
   --no-keep-alive     skip OS wake-lock acquisition (default: acquire system-sleep inhibitor for loop lifetime)
   --max-retries <N>   per-stage retry budget on transient failure (default: 3; 0 disables retries)
   --detach            fork the loop into a background process, print pid + log path, and exit (parent returns 0)

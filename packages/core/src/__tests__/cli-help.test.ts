@@ -338,6 +338,7 @@ it("documents both new flags and RALPH_AGENT", () => {
   expect(output).toContain("64 (usage)");
   expect(output).toContain("with updates on");
   expect(output).not.toContain("which updates");
+  expect(output).toContain("for Codex, can repair its volume");
   expect(output).toContain("--codex-user-config");
   expect(output).toContain("RALPH_AGENT");
   expect(output).toContain("gpt-6-sol");

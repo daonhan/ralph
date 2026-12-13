@@ -13,15 +13,15 @@ The Dockerfile, `README.md` (twice) and `docs/ARCHITECTURE.md` (twice) call the 
 ## Outcome
 
 1. Both bins take `--check-agent`. It starts the selected agent's CLI once in the sandbox, the way a stage starts it: the same image, credential mounts, container environment, named volumes and setup step, then the CLI's `--version` instead of a turn. It starts no model turn and writes no history, run log or workspace file.
-2. It prints one line and exits with a status a script can branch on:
+2. It exits with a status a script can branch on, and a finished check prints one result line:
 
-   | Exit     | Stream | Line                                                                                                                                |
-   | -------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-   | 0        | stdout | `[<bin>] <agent> CLI starts in the sandbox: <version>[; setup: <last "ralph:" line>]; model <model> not probed`                     |
-   | 1        | stderr | `[<bin>] <agent> CLI does not start in the sandbox: <the adapter's diagnosis, or "docker run exited with <n>: <last stderr line>">` |
-   | 69       | stderr | `[<bin>] could not check the <agent> CLI: <cause>`: no image, a docker CLI that cannot be spawned, or docker's own exit 125         |
-   | 64       | stderr | the usage line: positionals given, or a `--model` / `--effort` a run would refuse                                                   |
-   | 130, 143 | none   | SIGINT, SIGTERM: the client is killed and the container removed                                                                     |
+   | Exit     | Stream | Line                                                                                                                                                                                                                                                        |
+   | -------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | 0        | stdout | `[<bin>] <agent> CLI starts in the sandbox: <version>[; setup: <last "ralph:" line>]; model <model> not probed`                                                                                                                                             |
+   | 1        | stderr | `[<bin>] <agent> CLI does not start in the sandbox: <the adapter's diagnosis, or "docker run exited with <n>: <last stderr line>">`                                                                                                                         |
+   | 69       | stderr | `[<bin>] could not check the <agent> CLI: <cause>`: no image, a docker CLI that cannot be spawned, or docker's own exit 125                                                                                                                                 |
+   | 64       | stderr | the usage line, after the refusal's message when there is one: positionals, a flag the parser refuses, a model or effort setting a run would refuse, `--codex-user-config` without Codex, or an unsupported `RALPH_AGENT` value when `--agent` is not given |
+   | 130, 143 | none   | SIGINT, SIGTERM: the client is killed and the container removed                                                                                                                                                                                             |
 
    Pull and build progress, and the container's own stderr, go to the host's stderr, so stdout carries only the result line.
 
@@ -78,7 +78,7 @@ The Dockerfile, `README.md` (twice) and `docs/ARCHITECTURE.md` (twice) call the 
 - **The check writes shared state.** With updates on it runs `codex update` and possibly a repair in the host-wide volume, waits up to 600 s for its lock and holds it for at most 545 s; Claude's `claude update` has no bound, as in every stage. Each Codex check downloads the release again, because npm's cache is outside the volume. The docs say so, and say not to run the check before every launch.
 - **A young release.** 0.177.3 was published on 2026-12-11. REVIEW re-checks npm for a newer patch or a deprecation before merge.
 - **Ctrl-C on Windows.** If the docker client exits before Node runs the handler, the check reports the client's exit and the container can run on until its own timeouts. It is named `ralph-check-<pid>-<ms>`; `docker rm -f` removes it.
-- **An older Ralph.** Given `--check-agent`, a Ralph without the flag exits 1 without starting a loop (`ralph-afk` with its usage, `ralph-ghafk` with `Invalid iterations: --check-agent`), which a gate could read as a dead CLI. The docs tell a gate to look for `--check-agent` in `--help` first.
+- **An older Ralph.** Given the bare `--check-agent` argv, a Ralph without the flag exits 1 without starting a loop (`ralph-afk` with its usage, `ralph-ghafk` with `Invalid iterations: --check-agent`), which a gate could read as a dead CLI. Given `1 --check-agent`, an older `ralph-ghafk` takes `1` as the iteration count and starts a loop, so the docs show only the bare form and tell a gate to look for `--check-agent` in `--help` first.
 
 ## Rollback
 
