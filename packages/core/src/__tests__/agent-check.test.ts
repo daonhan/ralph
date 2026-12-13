@@ -241,6 +241,19 @@ describe("checkAgentCli", () => {
     });
   });
 
+  it("counts a diagnosis hook that throws as no diagnosis", async () => {
+    vi.spyOn(getAgentAdapter("codex"), "diagnoseFailure").mockImplementation(
+      () => {
+        throw new Error("hook bug");
+      }
+    );
+    scriptDocker({ run: { code: 1, stderr: "first\nError: boom\n" } });
+    await expect(checkAgentCli("codex", undefined, signal)).resolves.toEqual({
+      status: "fails",
+      detail: "docker run exited with 1: Error: boom",
+    });
+  });
+
   it("reports docker's own exit 125 as a check that could not run", async () => {
     scriptDocker({
       run: {

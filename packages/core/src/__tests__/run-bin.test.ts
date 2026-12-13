@@ -191,22 +191,28 @@ describe("runBin --check-agent", () => {
     expect(written(stdout)).toContain("resolved config");
   });
 
-  it("aborts the check on SIGINT, exits 130 and removes its handlers", async () => {
-    const before = process.listenerCount("SIGINT");
-    checkAgentCliMock.mockImplementation(
-      async (_agent: string, _dir: string, signal: AbortSignal) => {
-        const listeners = process.listeners("SIGINT");
-        const onSignal = listeners[listeners.length - 1] as (
-          signal: NodeJS.Signals
-        ) => void;
-        onSignal("SIGINT");
-        expect(signal.aborted).toBe(true);
-        throw Object.assign(new Error("aborted"), { name: "AbortError" });
-      }
-    );
-    await runBin(["--check-agent"], config(false));
-    expect(process.exitCode).toBe(130);
-    expect(process.listenerCount("SIGINT")).toBe(before);
-    expect(written(stdout) + written(stderr)).toBe("");
-  });
+  it.each([
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+  ] as const)(
+    "aborts the check on %s, exits %s and removes its handlers",
+    async (name, code) => {
+      const before = process.listenerCount(name);
+      checkAgentCliMock.mockImplementation(
+        async (_agent: string, _dir: string, signal: AbortSignal) => {
+          const listeners = process.listeners(name);
+          const onSignal = listeners[listeners.length - 1] as (
+            signal: NodeJS.Signals
+          ) => void;
+          onSignal(name);
+          expect(signal.aborted).toBe(true);
+          throw Object.assign(new Error("aborted"), { name: "AbortError" });
+        }
+      );
+      await runBin(["--check-agent"], config(false));
+      expect(process.exitCode).toBe(code);
+      expect(process.listenerCount(name)).toBe(before);
+      expect(written(stdout) + written(stderr)).toBe("");
+    }
+  );
 });
