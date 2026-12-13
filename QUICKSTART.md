@@ -91,7 +91,7 @@ pinned in Ralph's sandbox from the same shell environment that will launch
 Ralph:
 
 ```bash
-npm install --global @openai/codex@0.156.1
+npm install --global @openai/codex@0.177.3
 codex --version
 ```
 

@@ -342,8 +342,8 @@ stage of a run. Its setup script leads with a guarded update step ahead of the c
 copy and the same `exec "$0" "$@"` re-exec, and the updated CLI persists in the
 `ralph-codex-cli` volume mounted over `/home/agent/.npm-global` — the agent-owned npm prefix
 the image installs `@openai/codex` into, so `npm` can replace it without root.
-`ARG CODEX_VERSION` is therefore the floor the volume is seeded from, not the version
-that runs. Unlike Claude's, its per-stage cost is not a version check: the volume holds the
+`ARG CODEX_VERSION` therefore seeds a new, empty volume (an existing volume never sees a new
+pin) and is the version that runs with `RALPH_CODEX_UPDATE=0`. Unlike Claude's, its per-stage cost is not a version check: the volume holds the
 CLI but not npm's download cache, so each stage's `codex update` downloads the release again
 (46 s and 60 s measured in two fresh containers on a current CLI). The volume is shared by
 every stage on the host, so the step opens `.ralph-codex-update.lock` in the volume root and
@@ -895,7 +895,8 @@ The Claude Code CLI in the image is a build-time snapshot; every Claude stage re
 `claude update` at run time and caches the result in the `ralph-claude-home` volume (see the
 `docker run` argv shape), unless `RALPH_CLAUDE_UPDATE=0`. The pinned Codex CLI is refreshed
 the same way — `codex update` per stage, cached in `ralph-codex-cli`, unless
-`RALPH_CODEX_UPDATE=0` — so `ARG CODEX_VERSION` sets the floor, not the running version.
+`RALPH_CODEX_UPDATE=0` — so `ARG CODEX_VERSION` seeds a new, empty volume and is the version
+that runs only with `RALPH_CODEX_UPDATE=0`.
 
 Python runtime selection is static: the image supplies one baked system Python,
 and the runner does not inspect `.python-version`, `.tool-versions`, `.mise.toml`,
