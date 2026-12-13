@@ -534,7 +534,7 @@ On Windows only the explicit overrides are considered, then it returns `/var/run
 
 ### Image resolution — `ensureImage`
 
-`docker image inspect` → `docker pull` → `docker build` (fallback). The build fallback runs **only** if pull fails **and** a Dockerfile exists at the build context. `isFloatingRef(ref)` returns `true` for `:latest` or an untagged ref (and `false` for a `@sha256:` digest pin); a **floating ref is always re-pulled even when cached**, so republishing `:latest` (e.g. a newer .NET SDK) reaches users. `resolveDockerfile(ctx)` prefers `ctx/templates/Dockerfile`, then `ctx/Dockerfile`. `IMAGE_REF` = `RALPH_IMAGE` → `RALPH_IMAGE_TAG` (legacy) → `docker.io/daonhan/ralph-sandbox:latest`. `ensureImage` has a sync overload and an async (`{ signal }`) overload; `loop.ts` uses the async one so a signal can abort the pull/build.
+`docker image inspect` → `docker pull` → `docker build` (fallback). The build fallback runs **only** if pull fails **and** a Dockerfile exists at the build context. `isFloatingRef(ref)` returns `true` for `:latest` or an untagged ref (and `false` for a `@sha256:` digest pin); a **floating ref is always re-pulled even when cached**, so republishing `:latest` (e.g. a newer .NET SDK) reaches users. `resolveDockerfile(ctx)` prefers `ctx/templates/Dockerfile`, then `ctx/Dockerfile`. `IMAGE_REF` = `RALPH_IMAGE` → `RALPH_IMAGE_TAG` (legacy) → `docker.io/daonhan/ralph-sandbox:latest`. `ensureImage` has a sync overload and an async (`EnsureImageOptions`: `{ signal, output }`) overload; `loop.ts` uses the async one with only its signal so a signal can abort the pull/build, and `checkAgentCli` also passes `output: "stderr"` so pull/build progress stays off stdout.
 
 ### Provider JSONL streaming — `streamDocker`
 
