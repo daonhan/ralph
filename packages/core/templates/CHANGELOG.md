@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0](https://github.com/daonhan/ralph/compare/ralph-sandbox-v0.9.1...ralph-sandbox-v0.10.0) (2026-12-13)
+
+
+### Features
+
+* **core:** add --check-agent and bump the pinned Codex CLI ([ba5c232](https://github.com/daonhan/ralph/commit/ba5c232bef6daf15abaffb62cb4e20de443f59d8))
+
+
+### Bug Fixes
+
+* **sandbox:** bump pinned Codex CLI to 0.177.3 ([1a75100](https://github.com/daonhan/ralph/commit/1a7510026226873884b663ffa0db84035679afc4))
+
 ## [0.9.1](https://github.com/daonhan/ralph/compare/ralph-sandbox-v0.9.0...ralph-sandbox-v0.9.1) (2026-09-30)
 
 
