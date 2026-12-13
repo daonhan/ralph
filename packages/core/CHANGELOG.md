@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.21.0](https://github.com/daonhan/ralph/compare/ralph-core-v0.20.0...ralph-core-v0.21.0) (2026-12-13)
+
+
+### Features
+
+* **core:** add --check-agent and bump the pinned Codex CLI ([ba5c232](https://github.com/daonhan/ralph/commit/ba5c232bef6daf15abaffb62cb4e20de443f59d8))
+* **core:** add --check-agent to start the agent CLI in the sandbox ([4868584](https://github.com/daonhan/ralph/commit/48685848cc1fd9208286b7d6f02380c8f62c0f42))
+
+
+### Bug Fixes
+
+* **core:** gate the Codex repair on timeout -k and reuse the check ([9d58bc2](https://github.com/daonhan/ralph/commit/9d58bc2d9d746f53aac0180b38854cde39e22435))
+* **core:** heal a broken Codex CLI volume before each stage ([598c0f9](https://github.com/daonhan/ralph/commit/598c0f9520ba539bff47361dd1b8170a8ef6604e))
+* **core:** heal a broken Codex CLI volume before each stage ([0768e53](https://github.com/daonhan/ralph/commit/0768e532162616a1b1744424be3c524e1428d6ca))
+* **core:** name Codex lock and probe failures in the setup script ([df8b227](https://github.com/daonhan/ralph/commit/df8b22799e9de4a9ddf553d94854297a09638aa6))
+* **core:** pass toast text to PowerShell through the environment ([be631be](https://github.com/daonhan/ralph/commit/be631beeaf723f38e45cbb7c437c75efa0f852a0))
+* **core:** send one toast per stop and keep a refusal on one line ([d4e9b14](https://github.com/daonhan/ralph/commit/d4e9b147f6069e6524362567e0b9607a3b03467f))
+* **core:** stop a run on a Codex failure no retry can fix ([14a22c1](https://github.com/daonhan/ralph/commit/14a22c1e088f5a2e9088bdb471a468cfd263f6d7))
+* **core:** stop a run on a Codex failure no retry can fix ([8953bec](https://github.com/daonhan/ralph/commit/8953beca796c20339396f4b4d1f2ed241b0f0f72))
+* **review:** exit 64 on --check-agent flag errors and fix stale docs ([5ff0cf8](https://github.com/daonhan/ralph/commit/5ff0cf8e171d86fc74c189b772bc69abec02ffcd))
+* **review:** exit 64 on a bad RALPH_AGENT and narrow check wording ([1b9522b](https://github.com/daonhan/ralph/commit/1b9522be27a359a1fa15dc9ccbd6b65c36d5b35e))
+* **review:** match a refusal on one line and sharpen the docs ([fcb850e](https://github.com/daonhan/ralph/commit/fcb850e6aa4b6daf0817ee2d231bca53489a651c))
+* **review:** name the timeout -k gate in the Codex update docs ([32608b5](https://github.com/daonhan/ralph/commit/32608b5e619b45b201c79a04826a2e4b304a9f0f))
+* **review:** pin a run's parse error and the stderr newline guard ([73a6808](https://github.com/daonhan/ralph/commit/73a68084f34716ce56a44b31cefac3b4a060d5ae))
+* **review:** pin SIGTERM exit 143 and a throwing diagnosis hook ([a979b25](https://github.com/daonhan/ralph/commit/a979b25a774084840b03368818cb73b451fc94d5))
+* **review:** report a final-failure stop through --notify ([5507e7b](https://github.com/daonhan/ralph/commit/5507e7b60df5a8636ca5662adb79af68757ae17a))
+
 ## [0.20.0](https://github.com/daonhan/ralph/compare/ralph-core-v0.19.0...ralph-core-v0.20.0) (2026-09-23)
 
 

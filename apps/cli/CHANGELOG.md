@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.8.0](https://github.com/daonhan/ralph/compare/ralph-v0.7.5...ralph-v0.8.0) (2026-12-13)
+
+
+### Features
+
+* **core:** add --check-agent and bump the pinned Codex CLI ([ba5c232](https://github.com/daonhan/ralph/commit/ba5c232bef6daf15abaffb62cb4e20de443f59d8))
+
+
+### Bug Fixes
+
+* **review:** exit 64 on --check-agent flag errors and fix stale docs ([5ff0cf8](https://github.com/daonhan/ralph/commit/5ff0cf8e171d86fc74c189b772bc69abec02ffcd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @daonhan/ralph-core bumped to 0.21.0
+
 ## [0.7.5](https://github.com/daonhan/ralph/compare/ralph-v0.7.4...ralph-v0.7.5) (2026-09-23)
 
 
