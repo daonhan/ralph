@@ -31,6 +31,7 @@ ralph-afk --agent codex "<plan-and-prd>" 5
 ralph-ghafk --agent codex 5
 ralph-afk --help                  # flags, env vars
 ralph-afk --print-config          # diagnose workspace / docker context / image / socket / history dir
+ralph-ghafk --agent codex --check-agent  # does the agent CLI start in the sandbox? exit 0/1/64/69, no run
 ```
 
 Every run appends a readable history file under `<workspace>/.ralph/history/` (one Markdown file

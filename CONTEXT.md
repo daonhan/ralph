@@ -31,7 +31,7 @@ Two entry points, same loop, different first stage:
 
 ## Read path (in this order)
 
-1. `packages/core/src/main.ts`, `gh-main.ts`, `run-bin.ts` — parse flags, pick agent, resolve dirs, call `runLoop`.
+1. `packages/core/src/main.ts`, `gh-main.ts`, `run-bin.ts` — parse flags, pick agent, resolve dirs, call `runLoop` (with `--check-agent`, run one check container instead).
 2. `loop.ts` — the iteration driver, sentinel gate, retries, signals, history writes. `run-log.ts` — the `.jsonl` run event log `loop.ts` writes beside each history `.md` from before image setup: fsynced records, liveness, the one-live-run-per-workspace claim (exit 75), retention.
 3. `render.ts` — template tag expansion (`@include`, `@spill`, `` !?` ` ``, `` !` ` ``, `{{ INPUTS }}`). Runs shell on the **host**.
 4. `runner.ts` — `ensureImage` (inspect → pull → build) and `runStage` (tempfile prompt, `docker run`, JSONL stream, `{ text, meta }`).
@@ -68,6 +68,7 @@ Deeper: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the end-to-end data flo
 | `RALPH_RESULT_GRACE_MS`                 | Kill timer after the agent reports completion            |
 | `--detach`, `--notify`, `--max-retries` | AFK ergonomics (background run, toast, retry budget)     |
 | `--print-config`                        | Show resolved workspace / image / agent / model, no run  |
+| `--check-agent`                         | Start the agent CLI once in the sandbox, no run          |
 
 Full list with defaults: [docs/ARCHITECTURE.md § Environment variables](docs/ARCHITECTURE.md#environment-variables).
 

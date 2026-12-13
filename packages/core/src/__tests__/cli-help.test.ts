@@ -28,6 +28,14 @@ describe("parseFlags agent options", () => {
     });
   });
 
+  it("parses --check-agent and keeps other arguments as positionals", () => {
+    expect(parseFlags(["--check-agent", "2"])).toMatchObject({
+      checkAgent: true,
+      rest: ["2"],
+    });
+    expect(parseFlags(["2"])).toMatchObject({ checkAgent: false });
+  });
+
   it("rejects a missing agent value", () => {
     expect(() => parseFlags(["--agent"])).toThrow("--agent requires a value");
     expect(() => parseFlags(["--agent", "--notify"])).toThrow(
@@ -325,6 +333,12 @@ it("documents both new flags and RALPH_AGENT", () => {
   printHelp("ralph-afk", "<plan> <iterations>", "test loop");
   const output = write.mock.calls.map((call) => String(call[0])).join("");
   expect(output).toContain("--agent <claude|codex>");
+  expect(output).toContain("--check-agent [--agent <claude|codex>]");
+  expect(output).toContain("exit 0 does not mean the model is served");
+  expect(output).toContain("64 (usage)");
+  expect(output).toContain("with updates on");
+  expect(output).not.toContain("which updates");
+  expect(output).toContain("for Codex, can repair its volume");
   expect(output).toContain("--codex-user-config");
   expect(output).toContain("RALPH_AGENT");
   expect(output).toContain("gpt-6-sol");

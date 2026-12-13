@@ -46,10 +46,11 @@ RUN git config --global --add safe.directory '*'
 # Codex CLI. Installed as `agent` under an agent-owned npm prefix so that
 # `codex update` can replace it at runtime: the runner mounts this directory
 # as a named volume and refreshes it before every stage (agents/codex.ts).
-# The pin is the floor the volume is seeded from, not the version that runs.
+# The pin seeds a new, empty ralph-codex-cli volume (an existing volume never
+# sees a new pin) and is the version that runs with RALPH_CODEX_UPDATE=0.
 ENV NPM_CONFIG_PREFIX="/home/agent/.npm-global" \
     PATH="/home/agent/.npm-global/bin:$PATH"
-ARG CODEX_VERSION=0.156.1
+ARG CODEX_VERSION=0.177.3
 RUN npm install --global "@openai/codex@${CODEX_VERSION}" \
   && test "$(codex --version)" = "codex-cli ${CODEX_VERSION}"
 

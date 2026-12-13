@@ -69,7 +69,7 @@ export function runImageSmoke(options, { run, log }) {
       entrypoint: "codex",
       args: ["--version"],
       validateOutput(output) {
-        return output.trim() === "codex-cli 0.156.1"
+        return output.trim() === "codex-cli 0.177.3"
           ? null
           : `got ${output.trim() || "(empty)"}`;
       },

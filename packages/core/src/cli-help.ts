@@ -37,6 +37,7 @@ export type CliFlags = {
   help: boolean;
   version: boolean;
   printConfig: boolean;
+  checkAgent: boolean;
   noKeepAlive: boolean;
   maxRetries?: number;
   detach: boolean;
@@ -53,6 +54,7 @@ export function parseFlags(argv: string[]): CliFlags {
   let help = false;
   let version = false;
   let printConfig = false;
+  let checkAgent = false;
   let noKeepAlive = false;
   let maxRetries: number | undefined;
   let expectingMaxRetries = false;
@@ -105,6 +107,7 @@ export function parseFlags(argv: string[]): CliFlags {
     if (a === "-h" || a === "--help") help = true;
     else if (a === "-V" || a === "--version") version = true;
     else if (a === "--print-config") printConfig = true;
+    else if (a === "--check-agent") checkAgent = true;
     else if (a === "--no-keep-alive") noKeepAlive = true;
     else if (a === "--max-retries") expectingMaxRetries = true;
     else if (a === "--detach") detach = true;
@@ -138,6 +141,7 @@ export function parseFlags(argv: string[]): CliFlags {
     help,
     version,
     printConfig,
+    checkAgent,
     noKeepAlive,
     maxRetries,
     detach,
@@ -188,11 +192,16 @@ Usage:
   ${bin} --help | -h
   ${bin} --version | -V
   ${bin} --print-config [args...]
+  ${bin} --check-agent [--agent <claude|codex>]
 
 Flags:
   -h, --help          show this help and exit
   -V, --version       print bin + core version and exit
   --print-config      resolve workspace / docker context / image / docker socket, print, exit without launching docker
+  --check-agent       start the agent's CLI once in the sandbox with a stage's credential mounts, volumes and setup
+                      step (with updates on, the step tries to update the CLI and, for Codex, can repair its volume),
+                      print its version, exit 0 (starts), 1 (does not start), 64 (usage) or 69 (could not check); no
+                      model call, so exit 0 does not mean the model is served
   --no-keep-alive     skip OS wake-lock acquisition (default: acquire system-sleep inhibitor for loop lifetime)
   --max-retries <N>   per-stage retry budget on transient failure (default: 3; 0 disables retries)
   --detach            fork the loop into a background process, print pid + log path, and exit (parent returns 0)
@@ -290,6 +299,20 @@ function describeTunedEffort(
     value: tuned.value,
     source: tuned.source,
   };
+}
+
+/** The selected agent's model and effort, as --print-config and --check-agent name them. */
+export function describeSelectedAgent(
+  agent: AgentName,
+  codexUserConfig: boolean,
+  tuning: AgentTuning
+): AgentConfigDescription {
+  return describeAgentConfig(
+    agent,
+    codexUserConfig,
+    tuning,
+    agent === "claude" ? readHostClaudeModel(resolveHostHome()) : undefined
+  );
 }
 
 export function describeAgentConfig(
@@ -526,11 +549,10 @@ export function printConfig(
   const detachStatus =
     detach && detachLogPath ? `on (log: ${detachLogPath})` : "off";
   const notifyStatus = notify ? "on" : "off";
-  const provider = describeAgentConfig(
+  const provider = describeSelectedAgent(
     agent,
     codexUserConfig,
-    resolveAgentTuning(agent, { model, effort }, process.env),
-    agent === "claude" ? readHostClaudeModel(resolveHostHome()) : undefined
+    resolveAgentTuning(agent, { model, effort }, process.env)
   );
   const providerLines = [
     `  agent                 ${agent} (${agentSource})`,
