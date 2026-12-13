@@ -344,6 +344,9 @@ completion text. An adapter may also implement the optional `diagnoseFailure` to
 cause of a decoder failure or non-zero exit in one line and mark it `final`. The runner puts
 that line before the raw error and rejects a final failure with a `NoRetryError`, which is
 not retried and ends the run, so `runLoop` still never branches on the provider.
+An adapter must also implement `checkCommand`, the argv `--check-agent` runs after the
+image. Build it from the same launcher function as `buildCommand` (the setup step and the
+CLI), followed by `--version`, so the check starts the CLI the way a stage does.
 
 ## Adding a pipeline stage
 

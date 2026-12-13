@@ -68,6 +68,7 @@ Deeper: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the end-to-end data flo
 | `RALPH_RESULT_GRACE_MS`                 | Kill timer after the agent reports completion            |
 | `--detach`, `--notify`, `--max-retries` | AFK ergonomics (background run, toast, retry budget)     |
 | `--print-config`                        | Show resolved workspace / image / agent / model, no run  |
+| `--check-agent`                         | Start the agent CLI once in the sandbox, no run          |
 
 Full list with defaults: [docs/ARCHITECTURE.md § Environment variables](docs/ARCHITECTURE.md#environment-variables).
 
