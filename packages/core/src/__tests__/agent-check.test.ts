@@ -251,6 +251,21 @@ describe("checkAgentCli", () => {
     expect(forwarded).toMatch(/launch failed\n$/);
   });
 
+  it.each([
+    [0, ""],
+    [1, "first\nError: boom\n"],
+  ])(
+    "adds no newline after exit %s when stderr is %j",
+    async (code, stderr) => {
+      scriptDocker({ run: { code, stdout: "2.1.300\n", stderr } });
+      await checkAgentCli("claude", undefined, signal);
+      const writes = vi
+        .mocked(process.stderr.write)
+        .mock.calls.map((call) => String(call[0]));
+      expect(writes).not.toContain("\n");
+    }
+  );
+
   it("counts a diagnosis hook that throws as no diagnosis", async () => {
     vi.spyOn(getAgentAdapter("codex"), "diagnoseFailure").mockImplementation(
       () => {

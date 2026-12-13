@@ -211,6 +211,13 @@ describe("runBin --check-agent", () => {
     expect(checkAgentCliMock).not.toHaveBeenCalled();
   });
 
+  it("still throws a flag the parser rejects for a run", async () => {
+    await expect(runBin(["--model"], config(false))).rejects.toThrow(
+      "--model requires a value"
+    );
+    expect(process.exitCode).toBeUndefined();
+  });
+
   it("lets --print-config win", async () => {
     await runBin(["--print-config", "--check-agent"], config(false));
     expect(checkAgentCliMock).not.toHaveBeenCalled();
