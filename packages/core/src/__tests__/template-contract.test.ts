@@ -132,10 +132,13 @@ describe("unattended-run rules", () => {
     }
   );
 
-  it("the rules keep their three behaviours", () => {
+  it("the rules keep their anchor phrases", () => {
     const text = rules("prompt.md");
     expect(text).toContain("Never end a turn to wait.");
     expect(text).toContain("not to commit");
     expect(text).toContain("Never force-push");
+    expect(text).toContain("Never send email");
+    expect(text).toContain("Never delete anything outside the working tree");
+    expect(text).toContain("These three limits hold");
   });
 });

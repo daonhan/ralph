@@ -411,8 +411,7 @@ editing, run `node scripts/smoke-templates.mjs` to confirm it still renders.
 `prompt.md`, `ghprompt.md` and `review.md` each carry their own copy of the `# UNATTENDED RUN`
 rules. The copies are deliberate, so don't move them into an `@include`. When you edit one copy,
 make the same edit in the other two. `template-contract.test.ts` fails if the copies differ, if
-the block is not the first `#` heading in a file, or if one of the three rules loses its anchor
-phrase.
+the block is not the first `#` heading in a file, or if a rule loses one of its anchor phrases.
 
 ## Adding a shipped skill
 
