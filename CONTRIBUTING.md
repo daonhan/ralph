@@ -139,7 +139,7 @@ Smoke scripts in `scripts/` (import the built `dist/`, so run after `pnpm -r bui
 | Script                         | Checks                                                                                    |
 | ------------------------------ | ----------------------------------------------------------------------------------------- |
 | `smoke-render.mjs`             | Include, spill, try-shell and input substitution on a synthetic template.                 |
-| `smoke-templates.mjs`          | The real shipped `afk.md` / `ghafk.md` / `review.md` render and stay small.               |
+| `smoke-templates.mjs`          | Shipped `afk.md` / `ghafk.md` / `review.md` render small, with the unattended-run rules.  |
 | `smoke-spill-size.mjs`         | Heavy `@spill` output lands in the spill file, not the prompt.                            |
 | `smoke-spill-large.mjs`        | A ~200 KB `@spill` payload spills while the prompt keeps only a short ref path.           |
 | `ensure-image-integration.mjs` | `ensureImage` against the real `docker` CLI (re-pull / fallback / pinned).                |
