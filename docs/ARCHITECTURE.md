@@ -268,6 +268,8 @@ Full patch spilled to: @spill?:head.diff=`git show HEAD|||No diff body`
 
 The reviewer reviews only the latest commit; emits `<review>OK</review>` / `<review>SKIP</review>` and stops, or fixes defects and commits a new `fix(review): …` (never amends). It runs only when the implementer stage moved HEAD; otherwise the loop records a `skipped` history entry and starts no container.
 
+`prompt.md`, `ghprompt.md`, and `review.md` each carry the same `# UNATTENDED RUN` block. It tells the agent to decide instead of asking, and to wait for every command and sub-agent whose result it still needs before it ends its turn. It also sets rules for sub-agents and lists actions the agent must never take. The block opens both playbooks. In `review.md` it follows the injected data and precedes `# REVIEWER`. These are prompt instructions; the loop does not check that the agent follows them.
+
 ---
 
 ## Docker runner
