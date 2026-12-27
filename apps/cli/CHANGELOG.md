@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.1](https://github.com/daonhan/ralph/compare/ralph-v0.8.0...ralph-v0.8.1) (2026-12-27)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @daonhan/ralph-core bumped to 0.22.0
+
 ## [0.8.0](https://github.com/daonhan/ralph/compare/ralph-v0.7.5...ralph-v0.8.0) (2026-12-13)
 
 

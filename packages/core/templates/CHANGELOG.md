@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.11.0](https://github.com/daonhan/ralph/compare/ralph-sandbox-v0.10.0...ralph-sandbox-v0.11.0) (2026-12-27)
+
+
+### Features
+
+* **templates:** add unattended-run rules to every stage prompt ([1917fdd](https://github.com/daonhan/ralph/commit/1917fddc304b0b2f1790bae023179437cc5f4caa))
+* **templates:** add unattended-run rules to every stage prompt ([b10b0ce](https://github.com/daonhan/ralph/commit/b10b0ceb40070e942348637167179db8e4db7580))
+
+
+### Bug Fixes
+
+* **review:** pin each limit and cover every text the agent reads ([65d8742](https://github.com/daonhan/ralph/commit/65d8742629a0cf97ba806bf42d171df8ef2886a8))
+
 ## [0.10.0](https://github.com/daonhan/ralph/compare/ralph-sandbox-v0.9.1...ralph-sandbox-v0.10.0) (2026-12-13)
 
 
