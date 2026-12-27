@@ -45,6 +45,10 @@ for (const { name, inputs } of cases) {
       tokensApprox < 20000,
       `~${tokensApprox} tok`
     );
+    check(
+      `${name}: carries the unattended-run rules`,
+      out.includes("# UNATTENDED RUN")
+    );
 
     if (name === "ghafk.md") {
       check(`${name}: has <issues-summary>`, out.includes("<issues-summary>"));

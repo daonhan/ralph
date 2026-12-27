@@ -106,3 +106,36 @@ describe("shipped skill usage", () => {
     expect(review).not.toContain("For frontend UI code, implement directly.");
   });
 });
+
+describe("unattended-run rules", () => {
+  function rules(name: string): string {
+    const t = template(name).replace(/\r\n/g, "\n");
+    const start = t.indexOf("# UNATTENDED RUN\n");
+    if (start < 0) return "";
+    return t.slice(start, t.indexOf("\n# ", start));
+  }
+
+  it.each(["prompt.md", "ghprompt.md", "review.md"])(
+    "%s puts the unattended-run rules before its other instructions",
+    (name) => {
+      const firstHeading = /^# (.+)$/m.exec(
+        template(name).replace(/\r\n/g, "\n")
+      )?.[1];
+      expect(firstHeading).toBe("UNATTENDED RUN");
+    }
+  );
+
+  it.each(["ghprompt.md", "review.md"])(
+    "%s carries the same rules as prompt.md",
+    (name) => {
+      expect(rules(name)).toBe(rules("prompt.md"));
+    }
+  );
+
+  it("the rules keep their three behaviours", () => {
+    const text = rules("prompt.md");
+    expect(text).toContain("Never end a turn to wait.");
+    expect(text).toContain("not to commit");
+    expect(text).toContain("Never force-push");
+  });
+});

@@ -843,7 +843,7 @@ Set `RALPH_IMAGE=registry.example.com/my-image:tag` before invoking the shim, or
 
 ### Change feedback loops or task priority
 
-The agent playbooks are self-contained: `packages/core/templates/prompt.md` (plan/PRD source + progress recording, for `ralph-afk`) and `ghprompt.md` (issue triage + close/comment, for `ralph-ghafk`). Each carries its own task-priority ladder, feedback loops, commit rules, and final rules. `afk.md` / `ghafk.md` each `@include` their respective playbook. Both playbooks also read the injected `{{ HISTORY }}` block before task selection (so a prior `failed` approach is not blindly retried) and end each turn with a short **Done / Blocked / Next** summary that is recorded to `.ralph/history/` and shown to the next iteration. Edit the playbook for a loop to change its task priority or feedback loops.
+The agent playbooks are self-contained: `packages/core/templates/prompt.md` (plan/PRD source + progress recording, for `ralph-afk`) and `ghprompt.md` (issue triage + close/comment, for `ralph-ghafk`). Each carries its own unattended-run rules, task-priority ladder, feedback loops, commit rules, and final rules. The `# UNATTENDED RUN` block is the same text in both playbooks and in `review.md`, so change all three files together. `afk.md` / `ghafk.md` each `@include` their respective playbook. Both playbooks also read the injected `{{ HISTORY }}` block before task selection (so a prior `failed` approach is not blindly retried) and end each turn with a short **Done / Blocked / Next** summary that is recorded to `.ralph/history/` and shown to the next iteration. Edit the playbook for a loop to change its task priority or feedback loops.
 
 ### Shipped skills
 

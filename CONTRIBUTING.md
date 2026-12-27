@@ -408,6 +408,12 @@ loop-specific behavior. The renderer's `@include` is single-pass (a file pulled 
 `afk.md` / `ghafk.md` — don't nest an `@include` inside `prompt.md` / `ghprompt.md`. After
 editing, run `node scripts/smoke-templates.mjs` to confirm it still renders.
 
+`prompt.md`, `ghprompt.md` and `review.md` each carry their own copy of the `# UNATTENDED RUN`
+rules. The copies are deliberate, so don't move them into an `@include`. When you edit one copy,
+make the same edit in the other two. `template-contract.test.ts` fails if the copies differ, if
+the block is not the first `#` heading in a file, or if one of the three rules loses its anchor
+phrase.
+
 ## Adding a shipped skill
 
 Ralph ships its own [Agent Skills](https://code.claude.com/docs/en/skills) inside
