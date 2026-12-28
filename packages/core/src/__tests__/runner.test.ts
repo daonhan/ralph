@@ -141,6 +141,15 @@ describe("buildClaudeArgs", () => {
 });
 
 describe("resolveAgentRuntimeArgs", () => {
+  // The default-path cases assume the opt-in is unset, whatever the shell exports.
+  const ambientMcp = process.env.RALPH_CLAUDE_MCP;
+  beforeEach(() => {
+    delete process.env.RALPH_CLAUDE_MCP;
+  });
+  afterAll(() => {
+    if (ambientMcp !== undefined) process.env.RALPH_CLAUDE_MCP = ambientMcp;
+  });
+
   it("mounts only the selected provider plus shared GitHub config", () => {
     const home = mkdtempSync(join(tmpdir(), "ralph-agent-home-"));
     try {

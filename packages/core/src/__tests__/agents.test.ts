@@ -13,7 +13,7 @@ import {
 import { EOL, tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   getAgentAdapter,
@@ -82,6 +82,15 @@ describe("agent selection", () => {
 });
 
 describe("Claude adapter", () => {
+  // The default-path cases assume the opt-in is unset, whatever the shell exports.
+  const ambientMcp = process.env.RALPH_CLAUDE_MCP;
+  beforeEach(() => {
+    delete process.env.RALPH_CLAUDE_MCP;
+  });
+  afterAll(() => {
+    if (ambientMcp !== undefined) process.env.RALPH_CLAUDE_MCP = ambientMcp;
+  });
+
   it("preserves model pass-through parsing", () => {
     expect(resolveModelArgs(undefined)).toEqual([]);
     expect(resolveModelArgs("   ")).toEqual([]);
@@ -142,12 +151,6 @@ describe("Claude adapter", () => {
   );
 
   describe("with RALPH_CLAUDE_MCP", () => {
-    const original = process.env.RALPH_CLAUDE_MCP;
-    afterEach(() => {
-      if (original === undefined) delete process.env.RALPH_CLAUDE_MCP;
-      else process.env.RALPH_CLAUDE_MCP = original;
-    });
-
     it("loads every MCP source when it is 1", () => {
       process.env.RALPH_CLAUDE_MCP = " 1 ";
       const args = buildClaudeArgs(stage, ".ralph-tmp/prompt.md", []);
