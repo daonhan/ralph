@@ -13,6 +13,7 @@ import {
 } from "./agents/index.js";
 import {
   CLAUDE_HOME_VOLUME,
+  claudeMcpEnabled,
   claudeUpdateEnabled,
   readHostClaudeModel,
   resolveClaudeModel,
@@ -539,6 +540,12 @@ export function printConfig(
   const claudeUpdateLine =
     agent === "claude" ? `  claude update         ${claudeUpdateStatus}\n` : "";
 
+  const claudeMcpStatus = claudeMcpEnabled()
+    ? "on (RALPH_CLAUDE_MCP=1)"
+    : "off (RALPH_CLAUDE_MCP=1 to load the MCP servers and claude.ai connectors of this login)";
+  const claudeMcpLine =
+    agent === "claude" ? `  claude mcp            ${claudeMcpStatus}\n` : "";
+
   const codexUpdateStatus = codexUpdateEnabled()
     ? `on before every stage, cached in volume ${CODEX_CLI_VOLUME} (RALPH_CODEX_UPDATE=0 to run the image's copy)`
     : "off (RALPH_CODEX_UPDATE=0) — running the image's copy";
@@ -574,7 +581,7 @@ export function printConfig(
 ${providerLines}
   RALPH_DOCKER_SOCK     ${sockStatus}
   node_modules          ${nodeModulesStatus}
-${claudeUpdateLine}${codexUpdateLine}  keep-alive            ${keepAliveStatus}
+${claudeUpdateLine}${claudeMcpLine}${codexUpdateLine}  keep-alive            ${keepAliveStatus}
   max-retries           ${maxRetries}
   detach                ${detachStatus}
   notify                ${notifyStatus}

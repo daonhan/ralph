@@ -155,6 +155,7 @@ describe("resolveAgentRuntimeArgs", () => {
       );
       expect(claudeArgs.join(" ")).toContain(".claude");
       expect(claudeArgs.join(" ")).not.toContain(".codex");
+      expect(claudeArgs).toContain("ENABLE_CLAUDEAI_MCP_SERVERS=false");
 
       const codexArgs = resolveAgentRuntimeArgs(getAgentAdapter("codex"), home);
       expect(codexArgs.join(" ")).toContain("/mnt/codex-creds:ro");

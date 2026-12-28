@@ -98,6 +98,9 @@ describe("Claude adapter", () => {
       "-c",
       'claude update 1>&2 || true; exec "$0" "$@"',
       "claude",
+      "--strict-mcp-config",
+      "--disallowedTools",
+      "mcp__*",
       "--verbose",
       "--print",
       "--output-format",
@@ -122,7 +125,46 @@ describe("Claude adapter", () => {
         containerPath: "/home/agent/.claude.json",
       },
     ]);
-    expect(adapter.containerEnv).toEqual({});
+    expect(adapter.containerEnv).toEqual({
+      ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+    });
+  });
+
+  // --disallowedTools is variadic: right before the prompt it would swallow it.
+  it.each([{ modelArgs: [] }, { modelArgs: ["--model", "opus"] }])(
+    "keeps the prompt out of the denied tools with model args $modelArgs",
+    ({ modelArgs }) => {
+      const args = buildClaudeArgs(stage, ".ralph-tmp/prompt.md", modelArgs);
+      expect(args).toContain("mcp__*");
+      expect(args[args.indexOf("mcp__*") + 1]).toMatch(/^--/);
+      expect(args.at(-1)).toBe(promptInstruction);
+    }
+  );
+
+  describe("with RALPH_CLAUDE_MCP", () => {
+    const original = process.env.RALPH_CLAUDE_MCP;
+    afterEach(() => {
+      if (original === undefined) delete process.env.RALPH_CLAUDE_MCP;
+      else process.env.RALPH_CLAUDE_MCP = original;
+    });
+
+    it("loads every MCP source when it is 1", () => {
+      process.env.RALPH_CLAUDE_MCP = " 1 ";
+      const args = buildClaudeArgs(stage, ".ralph-tmp/prompt.md", []);
+      expect(args).not.toContain("--strict-mcp-config");
+      expect(args).not.toContain("--disallowedTools");
+      expect(getAgentAdapter("claude").containerEnv).toEqual({});
+    });
+
+    it.each(["", "0", "true"])("keeps MCP off when it is %j", (value) => {
+      process.env.RALPH_CLAUDE_MCP = value;
+      const args = buildClaudeArgs(stage, ".ralph-tmp/prompt.md", []);
+      expect(args).toContain("--strict-mcp-config");
+      expect(args).toContain("--disallowedTools");
+      expect(getAgentAdapter("claude").containerEnv).toEqual({
+        ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+      });
+    });
   });
 
   // ~/.local holds the native installer's versions dir and launcher symlink;
@@ -177,10 +219,13 @@ describe("Claude adapter", () => {
       home: "",
       skillsMounted: true,
     });
-    expect(args.slice(3, 7)).toEqual([
+    expect(args.slice(3, 10)).toEqual([
       "claude",
       "--add-dir",
       "/home/agent/ralph-skills",
+      "--strict-mcp-config",
+      "--disallowedTools",
+      "mcp__*",
       "--verbose",
     ]);
     expect(args.at(-1)).toBe(promptInstruction);

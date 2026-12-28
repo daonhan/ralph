@@ -291,6 +291,15 @@ function claudeLauncher(): string[] {
     : ["claude"];
 }
 
+/**
+ * No MCP tool is available to a stage unless the operator sets
+ * `RALPH_CLAUDE_MCP=1`, which loads every MCP source of the login. The CLI can
+ * still list a server that a plugin registers in-process, with no tool.
+ */
+export function claudeMcpEnabled(): boolean {
+  return process.env.RALPH_CLAUDE_MCP?.trim() === "1";
+}
+
 function buildClaudeCommand(
   stage: Stage,
   promptInstruction: string,
@@ -303,6 +312,10 @@ function buildClaudeCommand(
   // before the prompt positional it would swallow it (the argv shape when
   // `--model` is omitted under third-party routing).
   if (skillsMounted) args.push("--add-dir", CLAUDE_SKILLS_ROOT);
+  // `--disallowedTools` is variadic too, so `--verbose` has to follow it.
+  if (!claudeMcpEnabled()) {
+    args.push("--strict-mcp-config", "--disallowedTools", "mcp__*");
+  }
   args.push("--verbose", "--print", "--output-format", "stream-json");
   if (stage.permissionMode) {
     args.push("--permission-mode", stage.permissionMode);
@@ -356,7 +369,9 @@ function buildFromContext(context: AgentCommandContext): string[] {
 
 export const claudeAdapter = {
   name: "claude",
-  containerEnv: {},
+  get containerEnv(): Record<string, string> {
+    return claudeMcpEnabled() ? {} : { ENABLE_CLAUDEAI_MCP_SERVERS: "false" };
+  },
   // `ultracode` is left out deliberately: it starts workflow orchestration,
   // which an unattended stage has no way to steer.
   effortLevels: ["low", "medium", "high", "xhigh", "max"],
