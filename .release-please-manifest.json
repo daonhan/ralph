@@ -1,5 +1,5 @@
 {
-  "packages/core": "0.22.0",
-  "apps/cli": "0.8.1",
+  "packages/core": "1.0.0",
+  "apps/cli": "0.8.2",
   "packages/core/templates": "0.11.0"
 }
