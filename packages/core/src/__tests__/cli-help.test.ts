@@ -394,6 +394,42 @@ describe("printConfig claude update", () => {
   });
 });
 
+describe("printConfig claude mcp", () => {
+  const KNOB = "RALPH_CLAUDE_MCP";
+  const original = process.env[KNOB];
+
+  function capture(agent: "claude" | "codex"): string {
+    const write = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation(() => true);
+    printConfig("ralph-afk", "/repo", "/ctx", "/pkg", { agent });
+    return write.mock.calls.map((call) => String(call[0])).join("");
+  }
+
+  afterEach(() => {
+    if (original === undefined) delete process.env[KNOB];
+    else process.env[KNOB] = original;
+  });
+
+  it("reports MCP off by default and names the opt-in", () => {
+    delete process.env[KNOB];
+    expect(capture("claude")).toContain(
+      "claude mcp            off (RALPH_CLAUDE_MCP=1 to load the MCP servers and claude.ai connectors of this login)"
+    );
+  });
+
+  it("reports the variable turning MCP on", () => {
+    process.env[KNOB] = "1";
+    expect(capture("claude")).toContain(
+      "claude mcp            on (RALPH_CLAUDE_MCP=1)"
+    );
+  });
+
+  it("prints no row for Codex", () => {
+    expect(capture("codex")).not.toContain("claude mcp");
+  });
+});
+
 describe("printConfig codex update", () => {
   const KNOB = "RALPH_CODEX_UPDATE";
   const original = process.env[KNOB];

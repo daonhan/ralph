@@ -50,6 +50,16 @@ The trust boundary is:
   personal config, MCP, and hook loading; it does not conceal
   `~/.codex/auth.json` from the process.
 
+  By default, no MCP tool is available to a Claude stage: no tool of an MCP server
+  from the operator's login, a plugin or the target repository's `.mcp.json`, and no
+  claude.ai connector. `RALPH_CLAUDE_MCP=1` loads all of them, and the agent can then
+  call their tools without interactive approval. The plugins and hooks of the mounted
+  `~/.claude` still load either way, and the credentials stay readable. This is a
+  default, not a boundary: an agent with a shell and the mounted login can start its
+  own `claude` without Ralph's switches. The check behind it read the main agent's tool
+  list, where no `mcp__*` tool remains; sub-agents were not checked separately. A tool
+  server that a plugin registers in-process can still be listed, with no tool.
+
 - **Ralph's own shipped skills are mounted read-only.** The `templates/skills/`
   directory of the installed `@daonhan/ralph-core` (today one skill, `ralph-tdd`)
   is bind-mounted into every stage at a container-local path — Claude
@@ -89,6 +99,8 @@ The trust boundary is:
 ### Reducing blast radius
 
 - Set `RALPH_DOCKER_SOCK=0` unless you specifically need Testcontainers.
+- Leave `RALPH_CLAUDE_MCP` unset unless a Claude stage needs an MCP server. It loads every
+  MCP server and claude.ai connector of your login, not only the one you need.
 - Run Ralph on a disposable VM / dedicated machine, not your primary workstation, for untrusted
   inputs.
 - Review open issues before running `ralph-ghafk`.
