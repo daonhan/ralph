@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.0](https://github.com/daonhan/ralph/compare/ralph-core-v0.22.0...ralph-core-v1.0.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** Claude stages no longer get MCP tools or claude.ai connectors. Set RALPH_CLAUDE_MCP=1 to load them as before.
+
+### Features
+
+* **core:** run Claude stages without MCP unless RALPH_CLAUDE_MCP=1 ([a74f4b2](https://github.com/daonhan/ralph/commit/a74f4b2e193da990f0e14207db8a0ed281fed0a9))
+
 ## [0.22.0](https://github.com/daonhan/ralph/compare/ralph-core-v0.21.0...ralph-core-v0.22.0) (2026-12-27)
 
 
