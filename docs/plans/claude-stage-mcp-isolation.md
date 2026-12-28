@@ -1,8 +1,8 @@
-# Plan: Claude stages start without MCP servers unless the operator opts in
+# Plan: Claude stages get no MCP tool unless the operator opts in
 
-> Slice ID: `claude-stage-mcp-isolation` · 2026-12-27 · Not scheduled. Phase A is an owner step and can run at any time. Phase B waits for Phase A and for the owner's three decisions.
+> Slice ID: `claude-stage-mcp-isolation` · 2026-12-27 · Built on 2026-12-28, after the live check ([Phase A result](#phase-a-result)), with the three decisions taken as recommended.
 
-**Goal:** a Claude stage loads no MCP server and no claude.ai connector unless the operator sets `RALPH_CLAUDE_MCP=1`.
+**Goal:** no MCP tool is available to a Claude stage unless the operator sets `RALPH_CLAUDE_MCP=1`.
 
 **Spec:** [PRD](../prd/claude-stage-mcp-isolation.md).
 
@@ -10,7 +10,7 @@
 
 ## Architectural decisions
 
-- `agents/claude.ts` owns both switches and the opt-in, through one exported function, `claudeMcpEnabled()`.
+- `agents/claude.ts` owns the three switches and the opt-in, through one exported function, `claudeMcpEnabled()`.
 - `containerEnv` on the Claude adapter becomes a getter. The `AgentAdapter` type stays as it is.
 - `cli-help.ts` prints a `claude mcp` row next to the `claude update` row.
 - This plan assumes the PRD's recommended decisions. If the owner picks the operator file instead of the variable, rewrite Phase B first.
@@ -107,6 +107,24 @@ stage false --strict-mcp-config --settings '{"disableClaudeAiConnectors":true}'
 
 The docs say that `true` from any scope is honored for that setting ([settings](https://code.claude.com/docs/en/settings)), and the flag touches no host file. If the call reports 0 servers, return to the owner: Phase B then passes that flag instead of setting the variable, and the PRD's implementation decisions change. If it still lists a connector, stop and return to the owner with the counts.
 
+### Phase A result
+
+Run on 2026-12-28. Calls 5 to 7 were added to the four above. Each result reads: MCP tools / servers (claude.ai connectors, plugin servers, project servers).
+
+| Call | Switches                                                                                  | Image CLI 2.1.346     | Updated CLI 2.1.358   |
+| ---- | ----------------------------------------------------------------------------------------- | --------------------- | --------------------- |
+| 1    | none (control)                                                                            | 676 / 114 (14, 98, 1) | 673 / 114 (14, 98, 1) |
+| 2    | `--strict-mcp-config`                                                                     | 2 / 1 (0, 0, 0)       | 2 / 1 (0, 0, 0)       |
+| 3    | call 2 and `ENABLE_CLAUDEAI_MCP_SERVERS=false`                                            | 2 / 1 (0, 0, 0)       | 2 / 1 (0, 0, 0)       |
+| 4    | call 3, with a repository `.claude/settings.json` whose `env` sets the variable to `true` | 2 / 1 (0, 0, 0)       | 2 / 1 (0, 0, 0)       |
+| 5    | call 3 and `--disallowedTools "mcp__*"`                                                   | 0 / 1 (0, 0, 0)       | 0 / 1 (0, 0, 0)       |
+| 6    | call 4 and `--disallowedTools "mcp__*"`                                                   | 0 / 1 (0, 0, 0)       | 0 / 1 (0, 0, 0)       |
+| 7    | `ENABLE_CLAUDEAI_MCP_SERVERS=false` alone                                                 | 212 / 107 (0, 105, 1) | 184 / 107 (0, 105, 1) |
+
+- Call 3 left one server with 2 tools, so the third row of the "If call 3 fails" table applied. A plugin registers that server in-process.
+- Call 5 is the backstop. It left no MCP tool, and the server stayed listed. Phase B therefore ships the deny rule, and the claim is "no MCP tool is available".
+- Call 4 matched call 3, so the "If call 4 fails" step was not needed.
+
 ---
 
 ## Phase B: the default and the opt-in
@@ -114,6 +132,8 @@ The docs say that `true` from any scope is honored for that setting ([settings](
 **User stories:** 1-3. **Blocked by** Phase A.
 
 Apply the test edits, run the command below and see it red. Then apply the source edits and see it green.
+
+The shipped diff pushes `--strict-mcp-config`, `--disallowedTools` and `mcp__*` directly before `--verbose`, in place of the placement shown below.
 
 ### Test edits
 
@@ -286,7 +306,7 @@ pnpm test
 release-please builds the changelog from the commit, so the commit names the opt-in. If the owner follows the version rule in `RELEASING.md:129-137`, add these footers:
 
 ```
-BREAKING CHANGE: Claude stages no longer load MCP servers or claude.ai connectors. Set RALPH_CLAUDE_MCP=1 to load them as before.
+BREAKING CHANGE: Claude stages no longer get MCP tools or claude.ai connectors. Set RALPH_CLAUDE_MCP=1 to load them as before.
 Release-As: 1.0.0
 ```
 
@@ -320,8 +340,8 @@ Leave `CONTEXT.md`, the templates, the CHANGELOGs and other PRDs and plans alone
 
 The owner runs this, or approves each run: each stage is a real model turn on the owner's login. Run the built `ralph-afk` for one iteration in a throwaway git repository with `RALPH_DOCKER_SOCK=0`, first without the variable and then with `RALPH_CLAUDE_MCP=1`. Count the `system/init` event of each kept log in `.ralph-tmp/logs/` with the `jq` filter from Phase A.
 
-- [ ] Without the variable, the event reports 0 MCP tools and 0 servers, and the stage completes.
-- [ ] With the variable, it reports the sources of Phase A's call 1, apart from the `probe` server.
+- [x] Without the variable, the event reports 0 MCP tools, 0 connectors, 0 plugin servers and 0 project servers, and the stage completes. A tool server that a plugin registers in-process can still count in `servers`. Result on 2026-12-28, CLI 2.1.358: 0 MCP tools among 26 tools, 1 server listed, and the stage completed.
+- [x] With the variable, it reports the sources of Phase A's call 1, apart from the `probe` server. Result: 673 MCP tools and 113 servers, of which 14 were connectors and 98 plugin servers.
 
 ## Rollback
 
